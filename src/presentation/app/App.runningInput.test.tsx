@@ -24,6 +24,14 @@ describe("App input while a query runs", () => {
     try {
       await app.send("SELECT 1;");
       await app.send("\r");
+      await app.send("\x10");
+      await app.send(".mode");
+      await app.send("\r");
+
+      expect(app.frame()).toMatch(/still running/i);
+      expect(app.frame()).not.toContain("mode: table");
+
+      await app.send("\x1b");
       await app.send("SELECT 2;");
       await app.send("\r");
 

@@ -34,7 +34,6 @@ export type AutocompleteState = {
   open: boolean;
   index: number;
   prefix: string;
-  prefixBase?: string;
   context: AutocompleteContext;
 };
 
@@ -94,7 +93,6 @@ export type AppEvent =
   | {
       type: "openAutocomplete";
       prefix: string;
-      prefixBase?: string;
       context?: AutocompleteContext;
     }
   | { type: "closeAutocomplete" }
@@ -238,7 +236,6 @@ export function appReducer(state: AppState, event: AppEvent): AppState {
           open: true,
           index: 0,
           prefix: event.prefix,
-          prefixBase: event.prefixBase,
           context: event.context ?? {},
         },
       };

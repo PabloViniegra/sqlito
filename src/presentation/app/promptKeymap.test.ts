@@ -61,13 +61,18 @@ describe("promptKeymapReadlineIntent", () => {
 
   it("returns null for unrelated keys", () => {
     expect(promptKeymapReadlineIntent("a", {})).toBeNull();
-    expect(promptKeymapReadlineIntent("", { leftArrow: true })).toBeNull();
+    expect(promptKeymapReadlineIntent("", { upArrow: true })).toBeNull();
     expect(promptKeymapReadlineIntent("", { meta: true })).toBeNull();
     expect(promptKeymapReadlineIntent("x", { ctrl: true })).toBeNull();
   });
 
-  it("does not map Alt+LeftArrow without meta", () => {
-    expect(promptKeymapReadlineIntent("", { leftArrow: true })).toBeNull();
+  it("maps plain Left to character movement and leaves Shift+Left for result scrolling", () => {
+    expect(promptKeymapReadlineIntent("", { leftArrow: true })).toEqual({
+      type: "MoveLeft",
+    });
+    expect(
+      promptKeymapReadlineIntent("", { leftArrow: true, shift: true }),
+    ).toBeNull();
   });
 
   it("does not confuse Ctrl+U with bare 'u' input", () => {

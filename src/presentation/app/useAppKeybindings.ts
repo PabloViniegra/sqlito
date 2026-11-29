@@ -1,5 +1,6 @@
 import { useInput, useStdout, usePaste, type Key } from "ink";
 import { useRef, type MutableRefObject } from "react";
+import type { Suggestion } from "../../application/autocomplete/Suggestion.ts";
 import type { QueryOutcome } from "../../domain/sql/QueryOutcome.ts";
 import { computeVisibleColumnWindow } from "../../shared/utils/formatBorderedTable.ts";
 import { usePromptInput } from "../hooks/usePromptInput.ts";
@@ -24,14 +25,16 @@ export function useAppKeybindings({
   state,
   dispatch,
   columns,
-  expandedRowsOutcome,
+  focusedRowsOutcome,
+  suggestions,
   inspectorDetailLines,
 }: {
   deps: AppDeps;
   state: AppState;
   dispatch: AppDispatch;
   columns: number;
-  expandedRowsOutcome: Extract<QueryOutcome, { kind: "rows" }> | null;
+  focusedRowsOutcome: Extract<QueryOutcome, { kind: "rows" }> | null;
+  suggestions: readonly Suggestion[];
   inspectorDetailLines: number;
 }): void {
   const { write: writeToStdout } = useStdout();
@@ -48,7 +51,7 @@ export function useAppKeybindings({
     state,
     dispatch,
     lastSuccessfulSqlRef,
-    expandedRowsOutcome,
+    expandedRowsOutcome: focusedRowsOutcome,
   });
   const submitQuery = useSubmitQuery({
     deps,
@@ -67,6 +70,18 @@ export function useAppKeybindings({
     state.commandPalette !== null ||
     state.reverseSearch !== null ||
     state.inspector !== null;
+
+  const canSubmit = (): boolean => {
+    if (!state.running) return true;
+    dispatch({
+      type: "setStatus",
+      status: {
+        text: "still running; Enter again once it finishes, or ^C to cancel",
+        kind: "info",
+      },
+    });
+    return false;
+  };
 
   useInput((input, key) => {
     const quitArmed = quitArmedRef.current;
@@ -103,10 +118,7 @@ export function useAppKeybindings({
       return;
     }
     if (state.inspector !== null) {
-      if (
-        expandedRowsOutcome === null ||
-        expandedRowsOutcome.rows.length === 0
-      ) {
+      if (focusedRowsOutcome === null || focusedRowsOutcome.rows.length === 0) {
         dispatch({ type: "closeInspector" });
         return;
       }
@@ -117,7 +129,7 @@ export function useAppKeybindings({
           input: k,
           key,
           inspector: state.inspector,
-          outcome: expandedRowsOutcome,
+          outcome: focusedRowsOutcome,
           columnOffset: state.columnOffset,
           terminalWidth: columns,
           detailVisibleLines: inspectorDetailLines,
@@ -151,7 +163,11 @@ export function useAppKeybindings({
         key,
         palette: state.commandPalette,
         dispatch,
-        deps: dotCommandDeps,
+        runCommand: (line) => {
+          if (!canSubmit()) return false;
+          void handleDotCommand(line, dotCommandDeps);
+          return true;
+        },
       });
       return;
     }
@@ -160,6 +176,7 @@ export function useAppKeybindings({
         input,
         key,
         autocomplete: deps.autocomplete,
+        suggestions,
         prompt: state.prompt,
         popup: state.autocomplete,
         dispatch,
@@ -180,10 +197,10 @@ export function useAppKeybindings({
       return;
     }
     if (key.ctrl && input === "o") {
-      if (expandedRowsOutcome !== null && expandedRowsOutcome.rows.length > 0) {
+      if (focusedRowsOutcome !== null && focusedRowsOutcome.rows.length > 0) {
         dispatch({
           type: "openInspector",
-          colCount: expandedRowsOutcome.columns.length,
+          colCount: focusedRowsOutcome.columns.length,
         });
       } else {
         dispatch({
@@ -196,11 +213,11 @@ export function useAppKeybindings({
     if (
       key.shift &&
       (key.leftArrow || key.rightArrow) &&
-      expandedRowsOutcome !== null &&
+      focusedRowsOutcome !== null &&
       (state.viewMode === "table" || state.viewMode === "markdown")
     ) {
       const { maxColumnOffset } = computeVisibleColumnWindow(
-        expandedRowsOutcome.columns.length,
+        focusedRowsOutcome.columns.length,
         columns,
         state.columnOffset,
       );
@@ -220,9 +237,7 @@ export function useAppKeybindings({
       );
       dispatch({
         type: "openAutocomplete",
-        prefix: ac.prefix,
-        prefixBase: ac.prefixBase,
-        context: ac.context,
+        ...ac,
       });
       return;
     }
@@ -230,17 +245,7 @@ export function useAppKeybindings({
 
   const submitLine = (text: string): void => {
     const sql = text.trim();
-    if (sql === "") return;
-    if (state.running) {
-      dispatch({
-        type: "setStatus",
-        status: {
-          text: "still running; Enter again once it finishes, or ^C to cancel",
-          kind: "info",
-        },
-      });
-      return;
-    }
+    if (sql === "" || !canSubmit()) return;
     setHistoryCursor(0);
     if (sql.startsWith(".")) {
       void handleDotCommand(sql, dotCommandDeps);
@@ -297,22 +302,6 @@ export function useAppKeybindings({
       navigateHistory("down");
       return;
     }
-    if (key.leftArrow && !key.shift) {
-      dispatch({ type: "readline", intent: { type: "MoveLeft" } });
-      return;
-    }
-    if (key.rightArrow && !key.shift) {
-      dispatch({ type: "readline", intent: { type: "MoveRight" } });
-      return;
-    }
-    if (key.home) {
-      dispatch({ type: "readline", intent: { type: "MoveHome" } });
-      return;
-    }
-    if (key.end) {
-      dispatch({ type: "readline", intent: { type: "MoveEnd" } });
-      return;
-    }
     if (key.backspace) {
       dispatch({ type: "readline", intent: { type: "Backspace" } });
       return;
@@ -328,9 +317,22 @@ export function useAppKeybindings({
 
   usePaste(
     (text) => {
+      if (state.commandPalette !== null) {
+        dispatch({
+          type: "setCommandPaletteQuery",
+          query: state.commandPalette.query + text.replace(/[\r\n]+/g, " "),
+        });
+        return;
+      }
+      if (state.autocomplete !== null) dispatch({ type: "closeAutocomplete" });
       dispatch({ type: "readline", intent: { type: "Paste", text } });
     },
-    { isActive: !overlayActive },
+    {
+      isActive:
+        !overlayActive ||
+        state.autocomplete !== null ||
+        state.commandPalette !== null,
+    },
   );
 }
 

@@ -10,17 +10,16 @@ type FromClause = {
 type TableRef = FromClause & { via: string };
 
 const BT = "`";
-const IDENT = String.raw`"(?:[^"]|"")+"|${BT}[^${BT}]+${BT}|\[[^\]]+\]|[\p{L}_][\p{L}\p{N}_$]*`;
+const IDENT = String.raw`"(?:[^"]|"")*"|${BT}(?:[^${BT}]|${BT}${BT})*${BT}|\[[^\]]*\]|[\p{L}_][\p{L}\p{N}_$]*`;
 const KEYWORDS = new Set(SQL_KEYWORDS.map((kw) => kw.toUpperCase()));
 const NOT_KEYWORD = String.raw`(?!(?:${[...KEYWORDS].join("|")})\b)`;
 const TABLE_REF = new RegExp(
   String.raw`\b(FROM|JOIN)\s+(${IDENT})(?:\s+(?:AS\s+)?${NOT_KEYWORD}(${IDENT}))?`,
-  "giu",
+  "iyu",
 );
-const PART = String.raw`(?:"(?:[^"]|"")*"|${BT}[^${BT}]*${BT}|\[[^\]]*\]|[\p{L}\p{N}_$]+)`;
-const TRAILING_TOKEN = new RegExp(
-  String.raw`(?:${PART}\.)*(?:"[^"\s]*|[\p{L}\p{N}_$]*)$`,
-  "u",
+const COMPLETION_TOKEN = new RegExp(
+  String.raw`(--[^\n]*|/\*[\s\S]*?(?:\*/|$)|'(?:[^']|'')*(?:'|$))|"(?:[^"]|"")*(?:"|$)|${BT}(?:[^${BT}]|${BT}${BT})*(?:${BT}|$)|\[[^\]]*(?:\]|$)|[\p{L}\p{N}_$]+|\.`,
+  "gu",
 );
 const TABLE_POSITION_KEYWORDS = new Set([
   "FROM",
@@ -29,6 +28,19 @@ const TABLE_POSITION_KEYWORDS = new Set([
   "UPDATE",
   "TABLE",
 ]);
+const EXPRESSION_POSITION_KEYWORDS = new Set([
+  "SELECT",
+  "DISTINCT",
+  "WHERE",
+  "ON",
+  "HAVING",
+  "BY",
+  "AND",
+  "OR",
+  "WHEN",
+  "THEN",
+  "ELSE",
+]);
 
 export function unquoteIdentifier(id: string): string {
   const first = id[0];
@@ -36,20 +48,31 @@ export function unquoteIdentifier(id: string): string {
   if (id.length >= 2 && first === '"' && last === '"') {
     return id.slice(1, -1).replaceAll('""', '"');
   }
-  if (id.length >= 2 && first === "`" && last === "`") return id.slice(1, -1);
+  if (id.length >= 2 && first === "`" && last === "`") {
+    return id.slice(1, -1).replaceAll("``", "`");
+  }
   if (id.length >= 2 && first === "[" && last === "]") return id.slice(1, -1);
   return id;
 }
 
 export function parseTableRefs(sql: string): TableRef[] {
-  return [...stripSqlComments(sql).matchAll(TABLE_REF)].map((match) => {
-    const via = (match[1] ?? "").toUpperCase();
-    const name = unquoteIdentifier(match[2] ?? "");
+  const stripped = stripSqlComments(sql);
+  const refs: TableRef[] = [];
+  for (const token of stripped.matchAll(COMPLETION_TOKEN)) {
+    const via = token[0].toUpperCase();
+    if (via !== "FROM" && via !== "JOIN") continue;
+    TABLE_REF.lastIndex = token.index;
+    const match = TABLE_REF.exec(stripped);
+    if (match === null) continue;
+    const name = unquoteIdentifier(match[2]);
     const alias = match[3];
-    return alias === undefined
-      ? { via, name }
-      : { via, name, alias: unquoteIdentifier(alias) };
-  });
+    refs.push(
+      alias === undefined
+        ? { via, name }
+        : { via, name, alias: unquoteIdentifier(alias) },
+    );
+  }
+  return refs;
 }
 
 export function parseFromClause(sql: string): FromClause | undefined {
@@ -70,13 +93,55 @@ export function findReferencedTable(
   return (byAlias ?? refs.find((ref) => ref.name.toLowerCase() === id))?.name;
 }
 
-export function trailingToken(before: string): string {
-  return before.match(TRAILING_TOKEN)?.[0] ?? "";
+type CompletionToken = {
+  start: number;
+  end: number;
+  prefix: string;
+  qualifier?: string;
+  inLiteralOrComment?: true;
+};
+
+export function completionTokenAtCursor(
+  prompt: string,
+  cursor: number,
+): CompletionToken {
+  const empty = { start: cursor, end: cursor, prefix: "" };
+  let previous: { identifier: string; end: number } | undefined;
+  let qualified: { identifier: string; start: number } | undefined;
+  for (const match of prompt.matchAll(COMPLETION_TOKEN)) {
+    const [token, literalOrComment] = match;
+    const start = match.index;
+    if (start > cursor) break;
+    const end = start + token.length;
+    if (token === ".") {
+      qualified =
+        previous?.end === start
+          ? { identifier: previous.identifier, start: end }
+          : undefined;
+    } else if (end >= cursor) {
+      if (literalOrComment !== undefined) {
+        return start < cursor ? { ...empty, inLiteralOrComment: true } : empty;
+      }
+      return {
+        start,
+        end,
+        prefix: token.slice(0, cursor - start),
+        qualifier:
+          qualified?.start === start ? qualified.identifier : undefined,
+      };
+    }
+    previous =
+      token === "." || literalOrComment !== undefined
+        ? undefined
+        : { identifier: token, end };
+  }
+  return qualified?.start === cursor
+    ? { ...empty, qualifier: qualified.identifier }
+    : empty;
 }
 
 type DerivedAutocomplete = {
   prefix: string;
-  prefixBase?: string;
   context: AutocompleteContext;
 };
 
@@ -84,23 +149,23 @@ export function deriveAutocompleteContext(
   prompt: string,
   cursor = prompt.length,
 ): DerivedAutocomplete {
-  const before = prompt.slice(0, cursor);
-  const trailing = trailingToken(before);
-  const dotIdx = trailing.lastIndexOf(".");
-  if (dotIdx >= 0) {
-    const id = trailing.slice(0, dotIdx);
-    const ref = findReferencedTable(prompt, id);
+  const token = completionTokenAtCursor(prompt, cursor);
+  if (token.inLiteralOrComment) {
+    return { prefix: "", context: { inLiteralOrComment: true } };
+  }
+  if (token.qualifier !== undefined) {
+    const ref = findReferencedTable(prompt, token.qualifier);
     if (ref !== undefined) {
       return {
-        prefix: trailing.slice(dotIdx + 1),
-        prefixBase: `${id}.`,
+        prefix: token.prefix,
         context: { referencedTable: ref },
       };
     }
   }
-  const previousWord = before
-    .slice(0, before.length - trailing.length)
-    .match(/([\p{L}_]+)\s+$/u)?.[1]
+  const qualifier = token.qualifier === undefined ? "" : `${token.qualifier}.`;
+  const previousWord = prompt
+    .slice(0, token.start - qualifier.length)
+    .match(/(?:^|[^\p{L}\p{N}_$])([\p{L}_]+)\s+$/u)?.[1]
     ?.toUpperCase();
   const scopeTables = [
     ...new Set(parseTableRefs(prompt).map((ref) => ref.name)),
@@ -111,6 +176,12 @@ export function deriveAutocompleteContext(
         precedingToken: previousWord,
       }),
     ...(scopeTables.length > 0 && { scopeTables }),
+    ...(scopeTables.length > 0 &&
+      token.prefix === "" &&
+      previousWord !== undefined &&
+      EXPRESSION_POSITION_KEYWORDS.has(previousWord) && {
+        preferScopeColumns: true,
+      }),
   };
-  return { prefix: trailing, context };
+  return { prefix: qualifier + token.prefix, context };
 }

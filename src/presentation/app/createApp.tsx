@@ -47,20 +47,18 @@ export function createApp(components: AppComponents) {
       headerVisible,
       statusVisible,
       promptVisible,
+      focusedRowsOutcome,
       resultsView,
     } = calculateResultsLayout({ state, deps, columns, rows });
 
     const expanded = resultsView.expanded;
-    const expandedRowsOutcome =
-      expanded !== null && expanded.outcome.kind === "rows"
-        ? expanded.outcome
-        : null;
     useAppKeybindings({
       deps,
       state,
       dispatch,
       columns,
-      expandedRowsOutcome,
+      focusedRowsOutcome,
+      suggestions,
       inspectorDetailLines,
     });
 
@@ -111,12 +109,12 @@ export function createApp(components: AppComponents) {
               viewMode={state.viewMode}
               columnOffset={state.columnOffset}
               selectedRowIndex={
-                inspector !== null && expandedRowsOutcome !== null
+                inspector !== null && focusedRowsOutcome !== null
                   ? inspector.rowIndex
                   : null
               }
               selectedColIndex={
-                inspector !== null && expandedRowsOutcome !== null
+                inspector !== null && focusedRowsOutcome !== null
                   ? inspector.colIndex
                   : null
               }
@@ -125,12 +123,12 @@ export function createApp(components: AppComponents) {
         )}
         {inspector !== null &&
         inspectorMaxLines > 0 &&
-        expandedRowsOutcome !== null &&
-        expandedRowsOutcome.rows.length > 0 &&
+        focusedRowsOutcome !== null &&
+        focusedRowsOutcome.rows.length > 0 &&
         palette === null &&
         popup === null ? (
           <ResultInspector
-            outcome={expandedRowsOutcome}
+            outcome={focusedRowsOutcome}
             inspector={inspector}
             theme={state.theme}
             columns={columns}

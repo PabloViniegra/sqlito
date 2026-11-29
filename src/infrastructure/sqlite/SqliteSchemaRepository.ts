@@ -3,11 +3,11 @@ import type { SchemaRepository } from "../../domain/schema/SchemaRepository.ts";
 import type { Table } from "../../domain/schema/Table.ts";
 
 const OBJECTS_SQL =
-  "SELECT name, type FROM sqlite_master WHERE type IN ('table','view') AND name NOT LIKE 'sqlite_%' ORDER BY name";
+  "SELECT name, type FROM sqlite_master WHERE type IN ('table','view') AND name NOT GLOB 'sqlite_*' ORDER BY name";
 
 const SNAPSHOT_SQL = `SELECT m.name, m.type, p.name, p.type
-  FROM sqlite_master m LEFT JOIN pragma_table_info(m.name) p
-  WHERE m.type IN ('table','view') AND m.name NOT LIKE 'sqlite_%'
+  FROM sqlite_master m LEFT JOIN pragma_table_xinfo(m.name) p ON p.hidden <> 1
+  WHERE m.type IN ('table','view') AND m.name NOT GLOB 'sqlite_*'
   ORDER BY m.name, p.cid`;
 
 export class SqliteSchemaRepository implements SchemaRepository {
@@ -66,7 +66,7 @@ export class SqliteSchemaRepository implements SchemaRepository {
     for (const [name, type] of objects) {
       const columns = await rowsOf(
         this.db,
-        "SELECT name, type FROM pragma_table_info(:name) ORDER BY cid",
+        "SELECT name, type FROM pragma_table_xinfo(:name) WHERE hidden <> 1 ORDER BY cid",
         { name: String(name) },
       ).catch(() => []);
       tables.push({

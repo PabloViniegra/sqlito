@@ -3,6 +3,7 @@ import type { DotCommand } from "./parseCommand.ts";
 export type CommandDescriptor = {
   name: string;
   description: string;
+  requiresArguments?: true;
 };
 
 export const COMMAND_DESCRIPTORS = {
@@ -15,8 +16,13 @@ export const COMMAND_DESCRIPTORS = {
   set: {
     name: ".set <name> <val>",
     description: "Define a session variable (use :name in queries)",
+    requiresArguments: true,
   },
-  unset: { name: ".unset <name>", description: "Remove a session variable" },
+  unset: {
+    name: ".unset <name>",
+    description: "Remove a session variable",
+    requiresArguments: true,
+  },
   vars: { name: ".vars", description: "List active session variables" },
   explain: {
     name: ".explain",
@@ -25,13 +31,19 @@ export const COMMAND_DESCRIPTORS = {
   save: {
     name: ".save <name>",
     description: "Save the last query as a favorite",
+    requiresArguments: true,
   },
   favorites: { name: ".favorites", description: "List saved favorites" },
   run: {
     name: ".run <name>",
     description: "Load a favorite's SQL into the prompt",
+    requiresArguments: true,
   },
-  forget: { name: ".forget <name>", description: "Delete a favorite" },
+  forget: {
+    name: ".forget <name>",
+    description: "Delete a favorite",
+    requiresArguments: true,
+  },
   theme: {
     name: ".theme [name]",
     description: "Switch the active theme (default, high-contrast)",
@@ -47,6 +59,7 @@ export const COMMAND_DESCRIPTORS = {
   export: {
     name: ".export <path>",
     description: "Export the last result to CSV",
+    requiresArguments: true,
   },
   copy: {
     name: ".copy",

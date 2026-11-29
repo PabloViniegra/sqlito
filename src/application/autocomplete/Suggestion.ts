@@ -7,7 +7,9 @@ export type Suggestion = {
 };
 
 export type AutocompleteContext = {
+  inLiteralOrComment?: true;
   precedingToken?: string;
   referencedTable?: string;
   scopeTables?: readonly string[];
+  preferScopeColumns?: true;
 };

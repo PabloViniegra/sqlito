@@ -3,7 +3,7 @@ import {
   deriveAutocompleteContext,
   findReferencedTable,
   parseFromClause,
-  trailingToken,
+  completionTokenAtCursor,
 } from "./autocompleteContext.ts";
 
 describe("parseFromClause", () => {
@@ -87,11 +87,10 @@ describe("deriveAutocompleteContext", () => {
     expect(ac).toEqual({ prefix: "SELE", context: {} });
   });
 
-  it("returns empty prefix and prefixBase 'u.' when prefix is exactly the alias", () => {
+  it("resolves the alias with an empty column prefix", () => {
     const ac = deriveAutocompleteContext("SELECT * FROM users u.");
     expect(ac).toEqual({
       prefix: "",
-      prefixBase: "u.",
       context: { referencedTable: "users" },
     });
   });
@@ -100,7 +99,6 @@ describe("deriveAutocompleteContext", () => {
     const ac = deriveAutocompleteContext("SELECT * FROM users u.i");
     expect(ac).toEqual({
       prefix: "i",
-      prefixBase: "u.",
       context: { referencedTable: "users" },
     });
   });
@@ -109,7 +107,6 @@ describe("deriveAutocompleteContext", () => {
     const ac = deriveAutocompleteContext("SELECT * FROM users.");
     expect(ac).toEqual({
       prefix: "",
-      prefixBase: "users.",
       context: { referencedTable: "users" },
     });
   });
@@ -126,7 +123,6 @@ describe("deriveAutocompleteContext", () => {
     const ac = deriveAutocompleteContext("SELECT * FROM users U.");
     expect(ac).toEqual({
       prefix: "",
-      prefixBase: "U.",
       context: { referencedTable: "users" },
     });
   });
@@ -156,7 +152,6 @@ describe("deriveAutocompleteContext resolves qualified columns", () => {
     );
     expect(ac).toEqual({
       prefix: "q",
-      prefixBase: '"order items".',
       context: { referencedTable: "order items" },
     });
   });
@@ -173,7 +168,6 @@ describe("deriveAutocompleteContext resolves qualified columns", () => {
     const ac = deriveAutocompleteContext("select u.id,u. from users u", 14);
     expect(ac).toEqual({
       prefix: "",
-      prefixBase: "u.",
       context: { referencedTable: "users" },
     });
   });
@@ -198,11 +192,31 @@ describe("deriveAutocompleteContext uses the cursor", () => {
   });
 });
 
-describe("trailingToken", () => {
-  it("returns the identifier chain that ends at the cursor", () => {
-    expect(trailingToken("where u.id,u.na")).toBe("u.na");
-    expect(trailingToken('from "order items".q')).toBe('"order items".q');
-    expect(trailingToken("x = (sel")).toBe("sel");
-    expect(trailingToken("from ")).toBe("");
+describe("completionTokenAtCursor", () => {
+  it("keeps the qualifier outside the replacement span", () => {
+    const prompt = 'from "order items"."qty.so"';
+    const start = prompt.indexOf('"qty');
+
+    expect(completionTokenAtCursor(prompt, start + 5)).toEqual({
+      start,
+      end: prompt.length,
+      prefix: '"qty.',
+      qualifier: '"order items"',
+    });
+  });
+
+  it("blocks completion inside a comment", () => {
+    expect(deriveAutocompleteContext("select 1 -- sel")).toEqual({
+      prefix: "",
+      context: { inLiteralOrComment: true },
+    });
+  });
+
+  it("inserts at the cursor without consuming whitespace", () => {
+    expect(completionTokenAtCursor("from ", 5)).toEqual({
+      start: 5,
+      end: 5,
+      prefix: "",
+    });
   });
 });

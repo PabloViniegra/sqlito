@@ -317,6 +317,22 @@ describe("GetAutocompleteSuggestions", () => {
       });
     });
 
+    it("offers in-scope columns before keywords even without a typed prefix", () => {
+      const sut = new GetAutocompleteSuggestions(stubSchema([USERS_TABLE]));
+
+      const result = sut.suggest("", {
+        scopeTables: ["users"],
+        preferScopeColumns: true,
+      });
+
+      expect(result.slice(0, 3).map((s) => s.label)).toEqual([
+        "id",
+        "age",
+        "email",
+      ]);
+      expect(result).toHaveLength(10);
+    });
+
     it("offers columns from every table when no table is in scope", () => {
       const sut = new GetAutocompleteSuggestions(
         stubSchema([USERS_TABLE, POSTS_TABLE]),

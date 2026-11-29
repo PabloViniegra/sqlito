@@ -194,6 +194,21 @@ describe("CommandPalette", () => {
     }
   });
 
+  it("keeps the selected command visible in compact mode with a long filter", async () => {
+    const frame = await capture(
+      <CommandPalette
+        commands={[CMD(".schema [table]", "Show CREATE statements")]}
+        query="Show CREATE statements"
+        index={0}
+        theme={DEFAULT_THEME}
+        columns={30}
+        maxLines={1}
+      />,
+    );
+
+    expect(frame).toContain(".schema");
+  });
+
   it("caps every chrome line at a very narrow width", async () => {
     const frame = await capture(
       <CommandPalette

@@ -14,17 +14,19 @@ export class GetAutocompleteSuggestions {
   }
 
   suggest(prefix: string, context: AutocompleteContext): Suggestion[] {
+    if (context.inLiteralOrComment) return [];
+    const haystack = toHaystack(prefix);
     if (context.referencedTable !== undefined) {
       const table = this.find(context.referencedTable);
       if (table !== undefined) {
-        return rank(columnsOf([table], toHaystack(prefix)), toHaystack(prefix));
+        return rank(columnsOf([table], haystack), haystack);
       }
     }
 
-    const haystack = toHaystack(prefix);
-    const keywordMatches = SQL_KEYWORDS.filter((kw) =>
-      matches(haystack, kw.toLowerCase()),
-    ).map<Suggestion>((label) => ({ label, kind: "keyword" }));
+    const keywords = /^["`[]/.test(prefix.trimStart()) ? [] : SQL_KEYWORDS;
+    const keywordMatches = keywords
+      .filter((kw) => matches(haystack, kw.toLowerCase()))
+      .map<Suggestion>((label) => ({ label, kind: "keyword" }));
     const tables = this.schema.listTables();
     const tableMatches = tables
       .filter((t) => matches(haystack, t.name.toLowerCase()))
@@ -38,13 +40,20 @@ export class GetAutocompleteSuggestions {
       const ordered = [...rank(tableMatches, haystack), ...keywordMatches];
       return haystack === "" ? ordered.slice(0, EMPTY_PREFIX_LIMIT) : ordered;
     }
-    if (haystack === "") {
-      return [...keywordMatches, ...tableMatches].slice(0, EMPTY_PREFIX_LIMIT);
-    }
-
-    const scope = (context.scopeTables ?? [])
+    const scopeNames =
+      haystack === "" && !context.preferScopeColumns
+        ? []
+        : (context.scopeTables ?? []);
+    const scope = scopeNames
       .map((name) => this.find(name))
       .filter((t): t is Table => t !== undefined);
+    if (haystack === "") {
+      return [
+        ...rank(columnsOf(scope, haystack), haystack),
+        ...keywordMatches,
+        ...tableMatches,
+      ].slice(0, EMPTY_PREFIX_LIMIT);
+    }
     if (scope.length > 0) {
       return [
         ...rank(columnsOf(scope, haystack), haystack),
@@ -68,10 +77,16 @@ export class GetAutocompleteSuggestions {
 const EMPTY_PREFIX_LIMIT = 10;
 
 function toHaystack(prefix: string): string {
-  return prefix
-    .trim()
-    .replace(/^["`[]/, "")
-    .toLowerCase();
+  const text = prefix.trimStart();
+  const doubleQuoted = /^"((?:[^"]|"")*)/.exec(text);
+  if (doubleQuoted !== null)
+    return doubleQuoted[1].replaceAll('""', '"').toLowerCase();
+  const backtickQuoted = /^`((?:[^`]|``)*)/.exec(text);
+  if (backtickQuoted !== null)
+    return backtickQuoted[1].replaceAll("``", "`").toLowerCase();
+  const bracketQuoted = /^\[([^\]]*)/.exec(text);
+  if (bracketQuoted !== null) return bracketQuoted[1].toLowerCase();
+  return text.trimEnd().toLowerCase();
 }
 
 function columnsOf(tables: readonly Table[], haystack: string): Suggestion[] {

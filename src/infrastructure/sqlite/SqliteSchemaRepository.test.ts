@@ -78,9 +78,13 @@ describe("SqliteSchemaRepository", () => {
       db.exec(
         "CREATE TABLE app (x INTEGER PRIMARY KEY AUTOINCREMENT); ANALYZE;",
       );
+      db.exec("CREATE TABLE SQLiteNotes (id)");
       const repo = await loadedRepo(db);
 
-      expect(repo.listTables().map((t) => t.name)).toEqual(["app"]);
+      expect(repo.listTables().map((t) => t.name)).toEqual([
+        "SQLiteNotes",
+        "app",
+      ]);
     });
 
     it("returns an empty list when the database has no tables", async () => {
@@ -118,6 +122,24 @@ describe("SqliteSchemaRepository", () => {
   });
 
   describe("describe", () => {
+    it("includes generated columns", async () => {
+      const db = new BetterSqliteDatabase(":memory:");
+      db.exec(`
+        CREATE TABLE prices (
+          base INTEGER,
+          tax INTEGER AS (base / 10),
+          total INTEGER AS (base + tax) STORED
+        );
+      `);
+      const repo = await loadedRepo(db);
+
+      expect(repo.describe("prices")?.columns.map((c) => c.name)).toEqual([
+        "base",
+        "tax",
+        "total",
+      ]);
+    });
+
     it("returns the columns of an existing table in declaration order with their SQLite types", async () => {
       const repo = await loadedRepo(makeUsersDb());
 

@@ -1,8 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { COMMAND_DESCRIPTORS } from "../../application/commands/commandRegistry.ts";
 import type { AppEvent, CommandPaletteState } from "./appReducer.ts";
-import type { DotCommandDeps } from "./dotCommand.ts";
-import { makeDotCommandDeps } from "./dotCommandDeps.fixture.ts";
 import {
   filterCommands,
   handleCommandPaletteInput,
@@ -21,9 +19,7 @@ const NO_KEY: OverlayKey = {
   meta: false,
 };
 
-function makeDeps(dispatch: (event: AppEvent) => void): DotCommandDeps {
-  return makeDotCommandDeps({ dispatch });
-}
+const allowRun = () => true;
 
 describe("filterCommands", () => {
   it("returns every command from the registry when the query is empty", () => {
@@ -75,7 +71,7 @@ describe("handleCommandPaletteInput", () => {
       key: { ...NO_KEY, escape: true },
       palette,
       dispatch,
-      deps: makeDeps(dispatch),
+      runCommand: allowRun,
     });
 
     expect(events).toEqual([{ type: "closeCommandPalette" }]);
@@ -91,7 +87,7 @@ describe("handleCommandPaletteInput", () => {
       key: NO_KEY,
       palette,
       dispatch,
-      deps: makeDeps(dispatch),
+      runCommand: allowRun,
     });
 
     expect(events).toEqual([{ type: "setCommandPaletteQuery", query: "sav" }]);
@@ -107,7 +103,7 @@ describe("handleCommandPaletteInput", () => {
       key: { ...NO_KEY, ctrl: true },
       palette,
       dispatch,
-      deps: makeDeps(dispatch),
+      runCommand: allowRun,
     });
 
     expect(events).toEqual([]);
@@ -123,7 +119,7 @@ describe("handleCommandPaletteInput", () => {
       key: { ...NO_KEY, backspace: true },
       palette,
       dispatch,
-      deps: makeDeps(dispatch),
+      runCommand: allowRun,
     });
 
     expect(events).toEqual([{ type: "setCommandPaletteQuery", query: "sa" }]);
@@ -139,7 +135,7 @@ describe("handleCommandPaletteInput", () => {
       key: { ...NO_KEY, delete: true },
       palette,
       dispatch,
-      deps: makeDeps(dispatch),
+      runCommand: allowRun,
     });
 
     expect(events).toEqual([{ type: "setCommandPaletteQuery", query: "sa" }]);
@@ -155,7 +151,7 @@ describe("handleCommandPaletteInput", () => {
       key: { ...NO_KEY, downArrow: true },
       palette,
       dispatch,
-      deps: makeDeps(dispatch),
+      runCommand: allowRun,
     });
 
     expect(events).toEqual([
@@ -177,7 +173,7 @@ describe("handleCommandPaletteInput", () => {
       key: { ...NO_KEY, upArrow: true },
       palette,
       dispatch,
-      deps: makeDeps(dispatch),
+      runCommand: allowRun,
     });
 
     expect(events).toEqual([
@@ -189,9 +185,10 @@ describe("handleCommandPaletteInput", () => {
     ]);
   });
 
-  it("dispatches command + closes on enter, then reports the command result", async () => {
+  it("runs the selected command and closes on Enter", () => {
     const events: AppEvent[] = [];
     const dispatch = (event: AppEvent) => events.push(event);
+    const runCommand = vi.fn(allowRun);
     const palette: CommandPaletteState = { query: ".tables", index: 0 };
 
     handleCommandPaletteInput({
@@ -199,41 +196,35 @@ describe("handleCommandPaletteInput", () => {
       key: { ...NO_KEY, return: true },
       palette,
       dispatch,
-      deps: makeDeps(dispatch),
-    });
-    await vi.waitFor(() => expect(events).toHaveLength(5));
-
-    expect(events).toEqual([
-      { type: "setRunning", running: true },
-      { type: "command", line: ".tables" },
-      { type: "closeCommandPalette" },
-      { type: "setStatus", status: { text: "posts\nusers", kind: "info" } },
-      { type: "setRunning", running: false },
-    ]);
-  });
-
-  it("strips the placeholder args from the descriptor name before running it", () => {
-    const events: AppEvent[] = [];
-    const dispatch = (event: AppEvent) => events.push(event);
-    const palette: CommandPaletteState = { query: ".set", index: 0 };
-
-    handleCommandPaletteInput({
-      input: "",
-      key: { ...NO_KEY, return: true },
-      palette,
-      dispatch,
-      deps: makeDeps(dispatch),
+      runCommand,
     });
 
-    expect(events).toEqual([
-      {
-        type: "setStatus",
-        status: { text: "set: missing name", kind: "error" },
-      },
-      { type: "command", line: ".set" },
-      { type: "closeCommandPalette" },
-    ]);
+    expect(runCommand).toHaveBeenCalledExactlyOnceWith(".tables");
+    expect(events).toEqual([{ type: "closeCommandPalette" }]);
   });
+
+  it.each([".set", ".unset", ".save", ".run", ".forget", ".export"])(
+    "loads %s into the prompt without running it",
+    (command) => {
+      const events: AppEvent[] = [];
+      const dispatch = (event: AppEvent) => events.push(event);
+      const runCommand = vi.fn(allowRun);
+
+      handleCommandPaletteInput({
+        input: "",
+        key: { ...NO_KEY, return: true },
+        palette: { query: command, index: 0 },
+        dispatch,
+        runCommand,
+      });
+
+      expect(runCommand).not.toHaveBeenCalled();
+      expect(events).toEqual([
+        { type: "setPrompt", value: command + " " },
+        { type: "closeCommandPalette" },
+      ]);
+    },
+  );
 
   it("closes without running anything when there is no match at the index", () => {
     const events: AppEvent[] = [];
@@ -245,7 +236,7 @@ describe("handleCommandPaletteInput", () => {
       key: { ...NO_KEY, return: true },
       palette,
       dispatch,
-      deps: makeDeps(dispatch),
+      runCommand: allowRun,
     });
 
     expect(events).toEqual([{ type: "closeCommandPalette" }]);

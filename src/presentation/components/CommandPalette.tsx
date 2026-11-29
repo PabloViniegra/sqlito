@@ -55,10 +55,12 @@ export function CommandPalette({
   const visibleLines = normalizeLayoutLines(maxLines);
   if (visibleLines <= 0) return null;
   if (visibleLines < CHROME_LINES + 1) {
+    const selected = commands[index]?.name.split(" ")[0] ?? "no matches";
+    const filter = query ? ` · ${query}` : "";
     return (
       <Text color={theme.tokens.muted} wrap="truncate-end">
         {truncateCell(
-          `COMMAND ${query} · ${commands[index]?.name ?? "no matches"} · Enter run · Esc close`,
+          `COMMAND ${selected}${filter} · Enter select · Esc close`,
           terminalWidth,
         )}
       </Text>
@@ -163,7 +165,7 @@ export function CommandPalette({
           <Text color={theme.tokens.muted} bold>
             Enter
           </Text>
-          {" run   "}
+          {" select   "}
           <Text color={theme.tokens.muted} bold>
             Esc
           </Text>

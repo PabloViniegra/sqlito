@@ -1,26 +1,30 @@
+import type { Key } from "ink";
 import type { GetAutocompleteSuggestions } from "../../application/autocomplete/GetAutocompleteSuggestions.ts";
-import type { Suggestion } from "../../application/autocomplete/Suggestion.ts";
+import type {
+  AutocompleteContext,
+  Suggestion,
+} from "../../application/autocomplete/Suggestion.ts";
 import { quoteIdentifier } from "../../domain/sql/quoteIdentifier.ts";
 import type { AutocompleteState } from "./appReducer.ts";
 import {
+  completionTokenAtCursor,
   deriveAutocompleteContext,
-  trailingToken,
 } from "./autocompleteContext.ts";
 import type { AppDispatch } from "./dotCommand.ts";
-import type { OverlayKey } from "./overlayKey.ts";
 import { promptKeymapReadlineIntent } from "./promptKeymap.ts";
 import { readlineReducer, type ReadlineState } from "./readline.ts";
 
 export function handleAutocompleteInput(args: {
   input: string;
-  key: OverlayKey;
+  key: Key;
   autocomplete: GetAutocompleteSuggestions;
+  suggestions: readonly Suggestion[];
   prompt: ReadlineState;
   popup: AutocompleteState;
   dispatch: AppDispatch;
 }): void {
-  const { input, key, autocomplete: ac, prompt, popup, dispatch } = args;
-  const suggestions = ac.suggest(popup.prefix, popup.context);
+  const { input, key, autocomplete, suggestions, prompt, popup, dispatch } =
+    args;
   if (key.escape) {
     dispatch({ type: "closeAutocomplete" });
     return;
@@ -32,19 +36,12 @@ export function handleAutocompleteInput(args: {
     return;
   }
   if (key.return || key.tab) {
-    const picked = suggestions[popup.index];
-    if (picked === undefined) {
-      dispatch({ type: "closeAutocomplete" });
-      return;
-    }
-    const before = prompt.text.slice(0, prompt.cursor);
-    const head = before.slice(0, before.length - trailingToken(before).length);
-    const completed = head + (popup.prefixBase ?? "") + insertText(picked);
-    dispatch({
-      type: "commitAutocomplete",
-      replacement: completed + prompt.text.slice(prompt.cursor),
-      cursor: completed.length,
-    });
+    commitAutocomplete(
+      prompt,
+      suggestions[popup.index],
+      popup.context,
+      dispatch,
+    );
     return;
   }
   if (key.upArrow) {
@@ -60,20 +57,52 @@ export function handleAutocompleteInput(args: {
     return;
   }
   if (key.backspace || key.delete || (input && !key.ctrl && !key.meta)) {
-    const intent =
-      key.backspace || key.delete
-        ? ({ type: "Backspace" } as const)
-        : ({ type: "Insert", ch: input } as const);
-    dispatch({ type: "readline", intent });
+    const typedThenEnter = /^([^\r\n]+)\r$/.exec(input);
+    const intent = key.backspace
+      ? ({ type: "Backspace" } as const)
+      : key.delete
+        ? ({ type: "Delete" } as const)
+        : ({ type: "Insert", ch: typedThenEnter?.[1] ?? input } as const);
     const next = readlineReducer(prompt, intent);
     const derived = deriveAutocompleteContext(next.text, next.cursor);
-    dispatch({
-      type: "openAutocomplete",
-      prefix: derived.prefix,
-      prefixBase: derived.prefixBase,
-      context: derived.context,
-    });
+    if (typedThenEnter !== null) {
+      const picked = autocomplete.suggest(derived.prefix, derived.context)[0];
+      commitAutocomplete(next, picked, derived.context, dispatch);
+      return;
+    }
+    dispatch({ type: "readline", intent });
+    dispatch({ type: "openAutocomplete", ...derived });
   }
+}
+
+function commitAutocomplete(
+  prompt: ReadlineState,
+  picked: Suggestion | undefined,
+  context: AutocompleteContext,
+  dispatch: AppDispatch,
+): void {
+  if (picked === undefined) {
+    dispatch({
+      type: "commitAutocomplete",
+      replacement: prompt.text,
+      cursor: prompt.cursor,
+    });
+    return;
+  }
+  const { start, end, qualifier } = completionTokenAtCursor(
+    prompt.text,
+    prompt.cursor,
+  );
+  const replaceStart =
+    qualifier !== undefined && context.referencedTable === undefined
+      ? start - qualifier.length - 1
+      : start;
+  const completed = prompt.text.slice(0, replaceStart) + insertText(picked);
+  dispatch({
+    type: "commitAutocomplete",
+    replacement: completed + prompt.text.slice(end),
+    cursor: completed.length,
+  });
 }
 
 function insertText(suggestion: Suggestion): string {

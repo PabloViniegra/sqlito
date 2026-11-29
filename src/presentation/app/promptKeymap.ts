@@ -14,5 +14,9 @@ export function promptKeymapReadlineIntent(
   if (key.meta && (key.rightArrow || input === "f"))
     return { type: "WordRight" };
   if (key.meta && key.return) return { type: "Insert", ch: "\n" };
+  if (key.leftArrow && !key.shift) return { type: "MoveLeft" };
+  if (key.rightArrow && !key.shift) return { type: "MoveRight" };
+  if (key.home) return { type: "MoveHome" };
+  if (key.end) return { type: "MoveEnd" };
   return null;
 }

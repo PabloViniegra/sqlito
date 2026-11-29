@@ -1,7 +1,5 @@
-import {
-  COMMAND_DESCRIPTORS,
-  type CommandDescriptor,
-} from "../../application/commands/commandRegistry.ts";
+import type { CommandDescriptor } from "../../application/commands/commandRegistry.ts";
+import type { QueryOutcome } from "../../domain/sql/QueryOutcome.ts";
 import {
   DEFAULT_PROMPT_PREFIX,
   derivePromptLayout,
@@ -16,6 +14,7 @@ import {
 } from "../layout/overlayLayout.ts";
 import { normalizeTerminalColumns } from "../layout/terminalDimensions.ts";
 import { MAX_VISIBLE_QUERIES, type AppState } from "./appReducer.ts";
+import { filterCommands } from "./commandPaletteInput.ts";
 import {
   countWrappedLines,
   layoutResults,
@@ -24,19 +23,6 @@ import {
 import { pastQueriesViewport } from "./pastQueriesViewport.ts";
 import type { AppDeps } from "./useAppDeps.ts";
 import stringWidth from "string-width";
-
-const ALL_COMMANDS: readonly CommandDescriptor[] =
-  Object.values(COMMAND_DESCRIPTORS);
-
-function filterCommands(query: string): CommandDescriptor[] {
-  const needle = query.trim().toLowerCase();
-  if (needle === "") return [...ALL_COMMANDS];
-  return ALL_COMMANDS.filter(
-    (command) =>
-      command.name.toLowerCase().includes(needle) ||
-      command.description.toLowerCase().includes(needle),
-  );
-}
 
 export type AppLayout = {
   prefix: string | undefined;
@@ -51,6 +37,7 @@ export type AppLayout = {
   headerVisible: boolean;
   statusVisible: boolean;
   promptVisible: boolean;
+  focusedRowsOutcome: Extract<QueryOutcome, { kind: "rows" }> | null;
   resultsView: ResultsLayout;
 };
 
@@ -87,6 +74,7 @@ export function calculateResultsLayout({
     MAX_VISIBLE_QUERIES,
     state.pastQueriesScrollOffset,
   );
+  const focusedOutcome = pastQueriesView.visible.at(-1)?.outcome;
 
   const promptPrefix = promptPrefixForViewport(
     prefix ?? DEFAULT_PROMPT_PREFIX,
@@ -193,6 +181,7 @@ export function calculateResultsLayout({
     headerVisible,
     statusVisible,
     promptVisible,
+    focusedRowsOutcome: focusedOutcome?.kind === "rows" ? focusedOutcome : null,
     resultsView,
   };
 }

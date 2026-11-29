@@ -3,11 +3,7 @@ import {
   type CommandDescriptor,
 } from "../../application/commands/commandRegistry.ts";
 import type { CommandPaletteState } from "./appReducer.ts";
-import {
-  handleDotCommand,
-  type AppDispatch,
-  type DotCommandDeps,
-} from "./dotCommand.ts";
+import type { AppDispatch } from "./dotCommand.ts";
 import type { OverlayKey } from "./overlayKey.ts";
 
 const ALL_COMMANDS: readonly CommandDescriptor[] =
@@ -28,23 +24,35 @@ export function handleCommandPaletteInput(args: {
   key: OverlayKey;
   palette: CommandPaletteState;
   dispatch: AppDispatch;
-  deps: DotCommandDeps;
+  runCommand: (line: string) => boolean;
 }): void {
-  const { input, key, palette, dispatch, deps } = args;
+  const { input, key, palette, dispatch, runCommand } = args;
   if (key.escape) {
     dispatch({ type: "closeCommandPalette" });
     return;
   }
-  const matches = filterCommands(palette.query);
-  if (key.return) {
-    const picked = matches[palette.index];
+  const typedThenEnter =
+    !key.ctrl && !key.meta && !input.includes("\u001B")
+      ? /^([^\r\n]+)\r$/.exec(input)
+      : null;
+  const query =
+    typedThenEnter === null ? palette.query : palette.query + typedThenEnter[1];
+  const matches = filterCommands(query);
+  if (key.return || typedThenEnter !== null) {
+    const picked = matches[typedThenEnter === null ? palette.index : 0];
     if (picked === undefined) {
       dispatch({ type: "closeCommandPalette" });
       return;
     }
     const base = picked.name.split(/\s+/)[0];
-    void handleDotCommand(base, deps);
-    dispatch({ type: "command", line: base });
+    if (picked.requiresArguments) {
+      dispatch({ type: "setPrompt", value: `${base} ` });
+    } else if (!runCommand(base)) {
+      if (typedThenEnter !== null) {
+        dispatch({ type: "setCommandPaletteQuery", query });
+      }
+      return;
+    }
     dispatch({ type: "closeCommandPalette" });
     return;
   }
