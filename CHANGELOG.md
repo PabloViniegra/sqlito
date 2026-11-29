@@ -1,3 +1,9 @@
+## [1.4.1](https://github.com/PabloViniegra/sqlito/compare/v1.4.0...v1.4.1) (2026-11-29)
+
+### Bug Fixes
+
+- build after version bump so --version is correct ([620d1c9](https://github.com/PabloViniegra/sqlito/commit/620d1c9e17fb74a41ee1e607db61ec71d2015e85))
+
 # [1.4.0](https://github.com/PabloViniegra/sqlito/compare/v1.3.0...v1.4.0) (2026-11-29)
 
 ### Bug Fixes
