@@ -1,14 +1,21 @@
 import type { GetAutocompleteSuggestions } from "../../application/autocomplete/GetAutocompleteSuggestions.ts";
-import type { AutocompleteContext, AutocompleteState } from "./appReducer.ts";
-import { deriveAutocompleteContext } from "./autocompleteContext.ts";
-import type { OverlayKey } from "./overlayKey.ts";
+import type { Suggestion } from "../../application/autocomplete/Suggestion.ts";
+import { quoteIdentifier } from "../../domain/sql/quoteIdentifier.ts";
+import type { AutocompleteState } from "./appReducer.ts";
+import {
+  deriveAutocompleteContext,
+  trailingToken,
+} from "./autocompleteContext.ts";
 import type { AppDispatch } from "./dotCommand.ts";
+import type { OverlayKey } from "./overlayKey.ts";
+import { promptKeymapReadlineIntent } from "./promptKeymap.ts";
+import { readlineReducer, type ReadlineState } from "./readline.ts";
 
 export function handleAutocompleteInput(args: {
   input: string;
   key: OverlayKey;
   autocomplete: GetAutocompleteSuggestions;
-  prompt: string;
+  prompt: ReadlineState;
   popup: AutocompleteState;
   dispatch: AppDispatch;
 }): void {
@@ -18,21 +25,26 @@ export function handleAutocompleteInput(args: {
     dispatch({ type: "closeAutocomplete" });
     return;
   }
+  const editing = promptKeymapReadlineIntent(input, key);
+  if (editing !== null) {
+    dispatch({ type: "closeAutocomplete" });
+    dispatch({ type: "readline", intent: editing });
+    return;
+  }
   if (key.return || key.tab) {
     const picked = suggestions[popup.index];
     if (picked === undefined) {
       dispatch({ type: "closeAutocomplete" });
       return;
     }
-    const trailing = prompt.match(/\S+$/)?.[0] ?? "";
-    const base = popup.prefixBase ?? "";
-    const nextPrompt =
-      trailing.length === 0
-        ? prompt + base + picked.label
-        : prompt.slice(0, prompt.length - trailing.length) +
-          base +
-          picked.label;
-    dispatch({ type: "commitAutocomplete", replacement: nextPrompt });
+    const before = prompt.text.slice(0, prompt.cursor);
+    const head = before.slice(0, before.length - trailingToken(before).length);
+    const completed = head + (popup.prefixBase ?? "") + insertText(picked);
+    dispatch({
+      type: "commitAutocomplete",
+      replacement: completed + prompt.text.slice(prompt.cursor),
+      cursor: completed.length,
+    });
     return;
   }
   if (key.upArrow) {
@@ -48,14 +60,13 @@ export function handleAutocompleteInput(args: {
     return;
   }
   if (key.backspace || key.delete || (input && !key.ctrl && !key.meta)) {
-    const nextPrompt =
-      key.backspace || key.delete ? prompt.slice(0, -1) : prompt + input;
-    const context: AutocompleteContext = popup.context;
-    const derived =
-      context.referencedTable !== undefined
-        ? keepColumnContext(nextPrompt, context)
-        : deriveAutocompleteContext(nextPrompt);
-    dispatch({ type: "setPrompt", value: nextPrompt });
+    const intent =
+      key.backspace || key.delete
+        ? ({ type: "Backspace" } as const)
+        : ({ type: "Insert", ch: input } as const);
+    dispatch({ type: "readline", intent });
+    const next = readlineReducer(prompt, intent);
+    const derived = deriveAutocompleteContext(next.text, next.cursor);
     dispatch({
       type: "openAutocomplete",
       prefix: derived.prefix,
@@ -65,27 +76,8 @@ export function handleAutocompleteInput(args: {
   }
 }
 
-type DerivedContext = {
-  prefix: string;
-  prefixBase?: string;
-  context: AutocompleteContext;
-};
-
-function keepColumnContext(
-  prompt: string,
-  context: AutocompleteContext,
-): DerivedContext {
-  const trailing = prompt.match(/\S+$/)?.[0] ?? "";
-  const dotIdx = trailing.lastIndexOf(".");
-  if (dotIdx >= 0) {
-    const id = trailing.slice(0, dotIdx);
-    const filter = trailing.slice(dotIdx + 1);
-    const nextContext: AutocompleteContext = { ...context };
-    return {
-      prefix: filter,
-      prefixBase: `${id}.`,
-      context: nextContext,
-    };
-  }
-  return deriveAutocompleteContext(prompt);
+function insertText(suggestion: Suggestion): string {
+  return suggestion.kind === "keyword"
+    ? suggestion.label
+    : quoteIdentifier(suggestion.label);
 }

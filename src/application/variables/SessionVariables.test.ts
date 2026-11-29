@@ -3,10 +3,10 @@ import { InvalidVariableName, SessionVariables } from "./SessionVariables.ts";
 
 describe("SessionVariables", () => {
   describe("type detection at set time", () => {
-    it("stores an integer-looking value as a number", () => {
+    it("stores an integer-looking value as an integer", () => {
       const vars = new SessionVariables();
       vars.set("n", "100");
-      expect(vars.entries()).toEqual({ n: 100 });
+      expect(vars.entries()).toEqual({ n: 100n });
     });
 
     it("stores a float-looking value as a number", () => {
@@ -15,11 +15,11 @@ describe("SessionVariables", () => {
       expect(vars.entries()).toEqual({ rate: 1.5 });
     });
 
-    it("stores 'true'/'false' as booleans", () => {
+    it("stores 'true'/'false' as SQLite 1/0", () => {
       const vars = new SessionVariables();
       vars.set("flag", "true");
       vars.set("off", "false");
-      expect(vars.entries()).toEqual({ flag: true, off: false });
+      expect(vars.entries()).toEqual({ flag: 1n, off: 0n });
     });
 
     it("stores 'null' as null", () => {
@@ -55,7 +55,7 @@ describe("SessionVariables", () => {
     it("accepts underscores and mixed case", () => {
       const vars = new SessionVariables();
       vars.set("_myVar1", "1");
-      expect(vars.entries()).toEqual({ _myVar1: 1 });
+      expect(vars.entries()).toEqual({ _myVar1: 1n });
     });
   });
 
@@ -79,7 +79,7 @@ describe("SessionVariables", () => {
       vars.set("a", "1");
       const snapshot = vars.entries();
       vars.set("b", "2");
-      expect(snapshot).toEqual({ a: 1 });
+      expect(snapshot).toEqual({ a: 1n });
     });
   });
 

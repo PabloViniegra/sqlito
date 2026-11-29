@@ -18,8 +18,14 @@ export function useSubmitQuery({
     async (sql: string) => {
       dispatch({ type: "queryStarted" });
       const outcome = await deps.executeQuery.execute(sql);
-      dispatch({ type: "submit", outcome });
-      if (outcome.kind === "side-effect") void deps.schema.refresh();
+      dispatch({
+        type: "submit",
+        outcome,
+        inTransaction: deps.db.inTransaction(),
+      });
+      // cheap when unchanged; also catches DDL from other connections and
+      // statements the side-effect classifier cannot see
+      void deps.schema.refresh();
       if (outcome.kind === "error") {
         lastFailedSqlRef.current = sql;
         dispatch({ type: "recordError", sql, outcome });

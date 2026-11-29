@@ -1,6 +1,5 @@
 import { useMemo } from "react";
 import type { QueryOutcome } from "../../domain/sql/QueryOutcome.ts";
-import { historyKindFor } from "../../domain/sql/historyKind.ts";
 import type { AppDispatch, DotCommandDeps } from "./dotCommand.ts";
 import type { AppState } from "./appReducer.ts";
 import type { MutableRefObject } from "react";
@@ -35,21 +34,14 @@ export function useDotCommandDeps({
         return lastSuccessfulSqlRef.current;
       },
       showResult: (resultSql, outcome) =>
-        dispatch({
-          type: "recordQuery",
-          entry: {
-            sql: resultSql,
-            outcome: historyKindFor(outcome),
-            timestamp: Date.now(),
-          },
-          outcome,
-        }),
+        dispatch({ type: "recordResult", sql: resultSql, outcome }),
       saveFavorite: deps.saveFavorite,
       runFavorite: deps.runFavorite,
       forgetFavorite: deps.forgetFavorite,
       favorites: state.favorites,
       switchTheme: deps.switchTheme,
       viewMode: state.viewMode,
+      themeName: state.theme.name,
       expandedRowsOutcome,
     }),
     [
@@ -68,6 +60,7 @@ export function useDotCommandDeps({
       state.variables,
       state.favorites,
       state.viewMode,
+      state.theme.name,
       expandedRowsOutcome,
       lastSuccessfulSqlRef,
     ],

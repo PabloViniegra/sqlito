@@ -7,6 +7,9 @@ export default defineConfig({
     sqliteWorker: "src/infrastructure/sqlite/sqliteWorker.ts",
   },
   format: ["esm"],
+  // the React development build crashes serialising bigint props in its
+  // render profiler and is slower; the bundle is always a production build
+  define: { "process.env.NODE_ENV": JSON.stringify("production") },
   outDir: "dist",
   clean: true,
   banner: {

@@ -1,4 +1,4 @@
-import { useInput, useStdout, usePaste } from "ink";
+import { useInput, useStdout, usePaste, type Key } from "ink";
 import { useRef, type MutableRefObject } from "react";
 import type { QueryOutcome } from "../../domain/sql/QueryOutcome.ts";
 import { computeVisibleColumnWindow } from "../../shared/utils/formatBorderedTable.ts";
@@ -6,14 +6,14 @@ import { usePromptInput } from "../hooks/usePromptInput.ts";
 import type { AppState } from "./appReducer.ts";
 import { deriveAutocompleteContext } from "./autocompleteContext.ts";
 import { handleAutocompleteInput } from "./autocompleteInput.ts";
-import { clearScreen } from "./clearScreen.ts";
+import { clearScreenSequence } from "./clearScreen.ts";
 import { handleCommandPaletteInput } from "./commandPaletteInput.ts";
 import { handleDotCommand, type AppDispatch } from "./dotCommand.ts";
 import { handleInspectorInput } from "./inspectorInput.ts";
 import { promptKeymapReadlineIntent } from "./promptKeymap.ts";
 import { recallError } from "./recallError.ts";
 import { handleReverseSearchInput } from "./reverseSearchInput.ts";
-import type { ReadlineState } from "./readline.ts";
+import { readlineReducer, type ReadlineState } from "./readline.ts";
 import { useDotCommandDeps } from "./useDotCommandDeps.ts";
 import { useNavigateHistory } from "./useNavigateHistory.ts";
 import { useSubmitQuery } from "./useSubmitQuery.ts";
@@ -34,11 +34,12 @@ export function useAppKeybindings({
   expandedRowsOutcome: Extract<QueryOutcome, { kind: "rows" }> | null;
   inspectorDetailLines: number;
 }): void {
-  const { stdout } = useStdout();
+  const { write: writeToStdout } = useStdout();
 
   const promptBeforeReverseRef = useRef<string>("");
   const lastSuccessfulSqlRef = useRef<string>("");
   const lastFailedSqlRef = useRef<string>("");
+  const quitArmedRef = useRef(false);
   const stashedPromptRef: MutableRefObject<ReadlineState | null> =
     useRef<ReadlineState | null>(null);
 
@@ -68,16 +69,32 @@ export function useAppKeybindings({
     state.inspector !== null;
 
   useInput((input, key) => {
+    const quitArmed = quitArmedRef.current;
+    quitArmedRef.current = false;
     if (key.ctrl && input === "l") {
-      // Ink only writes a frame when it differs from the last one it
-      // rendered, so a raw terminal clear needs a real state change behind
-      // it or the screen stays blank until something else touches state.
-      if (stdout !== undefined) clearScreen(stdout);
+      // Ink skips frames equal to the last one; its write() replays that
+      // frame after the data, so the cleared screen is repainted at once.
+      writeToStdout(clearScreenSequence());
       dispatch({ type: "setStatus", status: null });
       return;
     }
     if (key.ctrl && input === "c") {
       if (!state.running) {
+        if (state.prompt.text !== "" && !overlayActive) {
+          dispatch({ type: "setPrompt", value: "" });
+          return;
+        }
+        if (state.inTransaction && !quitArmed) {
+          quitArmedRef.current = true;
+          dispatch({
+            type: "setStatus",
+            status: {
+              text: "transaction open; quitting rolls it back. ^C again to quit",
+              kind: "error",
+            },
+          });
+          return;
+        }
         deps.quit();
         return;
       }
@@ -93,16 +110,19 @@ export function useAppKeybindings({
         dispatch({ type: "closeInspector" });
         return;
       }
-      handleInspectorInput({
-        input,
-        key,
-        inspector: state.inspector,
-        outcome: expandedRowsOutcome,
-        columnOffset: state.columnOffset,
-        terminalWidth: columns,
-        detailVisibleLines: inspectorDetailLines,
-        dispatch,
-      });
+      // a chunk of several plain keys (fast typing, ssh, tmux) carries no key flags
+      const keys = isPlainChunk(input, key) ? [...input] : [input];
+      for (const k of keys)
+        handleInspectorInput({
+          input: k,
+          key,
+          inspector: state.inspector,
+          outcome: expandedRowsOutcome,
+          columnOffset: state.columnOffset,
+          terminalWidth: columns,
+          detailVisibleLines: inspectorDetailLines,
+          dispatch,
+        });
       return;
     }
     if (key.pageUp && state.pastQueries.length > 0) {
@@ -119,6 +139,7 @@ export function useAppKeybindings({
         key,
         promptBeforeReverse: promptBeforeReverseRef.current,
         query: state.reverseSearch.query,
+        skip: state.reverseSearch.skip,
         entries: state.history.entries,
         dispatch,
       });
@@ -139,10 +160,14 @@ export function useAppKeybindings({
         input,
         key,
         autocomplete: deps.autocomplete,
-        prompt: state.prompt.text,
+        prompt: state.prompt,
         popup: state.autocomplete,
         dispatch,
       });
+      return;
+    }
+    if (key.escape && state.statusMessage !== null) {
+      dispatch({ type: "setStatus", status: null });
       return;
     }
     if (key.ctrl && input === "r") {
@@ -189,7 +214,10 @@ export function useAppKeybindings({
       return;
     }
     if (key.tab) {
-      const ac = deriveAutocompleteContext(state.prompt.text);
+      const ac = deriveAutocompleteContext(
+        state.prompt.text,
+        state.prompt.cursor,
+      );
       dispatch({
         type: "openAutocomplete",
         prefix: ac.prefix,
@@ -200,6 +228,28 @@ export function useAppKeybindings({
     }
   });
 
+  const submitLine = (text: string): void => {
+    const sql = text.trim();
+    if (sql === "") return;
+    if (state.running) {
+      dispatch({
+        type: "setStatus",
+        status: {
+          text: "still running; Enter again once it finishes, or ^C to cancel",
+          kind: "info",
+        },
+      });
+      return;
+    }
+    setHistoryCursor(0);
+    if (sql.startsWith(".")) {
+      void handleDotCommand(sql, dotCommandDeps);
+      dispatch({ type: "command", line: sql });
+      return;
+    }
+    void submitQuery(sql);
+  };
+
   usePromptInput(overlayActive, (input, key) => {
     const promptIntent = promptKeymapReadlineIntent(input, key);
     if (promptIntent !== null) {
@@ -207,15 +257,18 @@ export function useAppKeybindings({
       return;
     }
     if (key.return) {
-      const sql = state.prompt.text.trim();
-      if (sql === "" || state.running) return;
-      setHistoryCursor(0);
-      if (sql.startsWith(".")) {
-        void handleDotCommand(sql, dotCommandDeps);
-        dispatch({ type: "command", line: sql });
+      submitLine(state.prompt.text);
+      return;
+    }
+    if (isPlainChunk(input, key)) {
+      const typedThenEnter = /^([^\r\n]*)\r$/.exec(input);
+      if (typedThenEnter === null) {
+        dispatch({ type: "readline", intent: { type: "Paste", text: input } });
         return;
       }
-      void submitQuery(sql);
+      const intent = { type: "Insert", ch: typedThenEnter[1] ?? "" } as const;
+      dispatch({ type: "readline", intent });
+      submitLine(readlineReducer(state.prompt, intent).text);
       return;
     }
     if (key.upArrow) {
@@ -278,5 +331,11 @@ export function useAppKeybindings({
       dispatch({ type: "readline", intent: { type: "Paste", text } });
     },
     { isActive: !overlayActive },
+  );
+}
+
+function isPlainChunk(input: string, key: Key): boolean {
+  return (
+    input.length > 1 && !key.ctrl && !key.meta && !input.startsWith("\u001B")
   );
 }

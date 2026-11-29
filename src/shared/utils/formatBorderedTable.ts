@@ -1,6 +1,6 @@
 import stringWidth from "string-width";
 import type { Column } from "../../domain/sql/Column.ts";
-import { formatCell, truncateCell } from "./formatCell.ts";
+import { formatCell, truncateCell, withSafeNames } from "./formatCell.ts";
 import { computeColumnWidths, MIN_COL_WIDTH } from "./measureColumn.ts";
 
 const CELL_PADDING = 1;
@@ -19,6 +19,7 @@ export type BorderedTable = {
   lines: string[];
   /** rendered padded cell strings per visible row, immune to literal '|' in values */
   rowCells: string[][];
+  rowNulls: boolean[][];
   hiddenColumns: number;
   hiddenLeft: number;
   hiddenRight: number;
@@ -69,15 +70,17 @@ export function computeVisibleColumnWindow(
 }
 
 export function formatBorderedTable(
-  columns: readonly Column[],
+  rawColumns: readonly Column[],
   rows: readonly unknown[][],
   terminalWidth: number = 80,
   columnOffset: number = 0,
 ): BorderedTable {
+  const columns = withSafeNames(rawColumns);
   if (columns.length === 0) {
     return {
       lines: [],
       rowCells: [],
+      rowNulls: [],
       hiddenColumns: 0,
       hiddenLeft: 0,
       hiddenRight: 0,
@@ -124,11 +127,15 @@ export function formatBorderedTable(
   const rowCells = visibleRows.map((row) =>
     row.map((cell, i) => renderCell(formatCell(cell), widths[i]!)),
   );
+  const rowNulls = visibleRows.map((row) =>
+    row.map((cell) => cell === null || cell === undefined),
+  );
   const bodyRows = rowCells.map((cells) => "|" + cells.join("|") + "|");
 
   return {
     lines: [border, headerRow, border, ...bodyRows, border],
     rowCells,
+    rowNulls,
     hiddenColumns: win.hiddenColumns,
     hiddenLeft: win.hiddenLeft,
     hiddenRight: win.hiddenRight,

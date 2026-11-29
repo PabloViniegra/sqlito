@@ -1,11 +1,18 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { z } from "zod";
-import type { HistoryEntry } from "../../domain/history/HistoryEntry.ts";
+import {
+  HISTORY_CAP,
+  type HistoryEntry,
+} from "../../domain/history/HistoryEntry.ts";
 import { newestFirst } from "../../domain/history/historyView.ts";
-import { PRIVATE_FILE_MODE, atomicWrite, isEnoent } from "./atomicWrite.ts";
-
-export const HISTORY_CAP = 1000;
+import {
+  PRIVATE_FILE_MODE,
+  atomicWrite,
+  errorCode,
+  isEnoent,
+  warnOnStderr,
+} from "./atomicWrite.ts";
 
 const HistoryEntrySchema = z.object({
   sql: z.string(),
@@ -17,15 +24,20 @@ export class XdgHistoryRepository {
   private readonly path: string;
   private entries: HistoryEntry[] = [];
   private loaded = false;
+  private loadError: unknown = undefined;
   private pending: Promise<unknown> = Promise.resolve();
 
-  constructor(path: string) {
+  private readonly warn: (message: string) => void;
+
+  constructor(path: string, warn: (message: string) => void = warnOnStderr) {
     this.path = path;
+    this.warn = warn;
   }
 
   async append(entry: HistoryEntry): Promise<void> {
     return this.serialise(async () => {
       await this.load();
+      if (this.loadError !== undefined) throw this.loadError;
       const last = this.entries[this.entries.length - 1];
       if (last !== undefined && last.sql === entry.sql) return;
       this.entries.push(entry);
@@ -70,8 +82,13 @@ export class XdgHistoryRepository {
     try {
       raw = await readFile(this.path, "utf8");
     } catch (err) {
-      if (isEnoent(err)) return;
-      throw err;
+      if (!isEnoent(err)) {
+        this.loadError = err;
+        this.warn(
+          `history file at ${this.path} is unreadable; running without history (${errorCode(err)})`,
+        );
+      }
+      return;
     }
     this.entries = parseJsonl(raw);
     if (this.entries.length > HISTORY_CAP) {

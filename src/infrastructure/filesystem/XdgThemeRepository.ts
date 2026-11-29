@@ -6,15 +6,18 @@ import {
   type Theme,
 } from "../../domain/theme/Theme.ts";
 import type { ThemeRepository } from "../../domain/theme/ThemeRepository.ts";
-import { atomicWrite } from "./atomicWrite.ts";
+import { atomicWrite, warnOnStderr } from "./atomicWrite.ts";
 
 const ConfigSchema = z.object({ theme: z.string() });
 
 export class XdgThemeRepository implements ThemeRepository {
   private readonly path: string;
 
-  constructor(path: string) {
+  private readonly warn: (message: string) => void;
+
+  constructor(path: string, warn: (message: string) => void = warnOnStderr) {
     this.path = path;
+    this.warn = warn;
   }
 
   async load(): Promise<Theme> {
@@ -30,9 +33,9 @@ export class XdgThemeRepository implements ThemeRepository {
       const theme = config.success ? findTheme(config.data.theme) : undefined;
       return theme ?? DEFAULT_THEME;
     } catch (err) {
-      console.warn(
+      this.warn(
         // SAFETY: JSON.parse throws SyntaxError whose `.message` we forward into the user-facing diagnostic.
-        `sqlito: config file at ${this.path} is corrupt; falling back to the default theme (${(err as Error).message})`,
+        `config file at ${this.path} is corrupt; falling back to the default theme (${(err as Error).message})`,
       );
       return DEFAULT_THEME;
     }

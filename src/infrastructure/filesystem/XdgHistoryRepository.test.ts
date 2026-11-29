@@ -9,8 +9,11 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { HistoryEntry } from "../../domain/history/HistoryEntry.ts";
-import { HISTORY_CAP, XdgHistoryRepository } from "./XdgHistoryRepository.ts";
+import {
+  HISTORY_CAP,
+  type HistoryEntry,
+} from "../../domain/history/HistoryEntry.ts";
+import { XdgHistoryRepository } from "./XdgHistoryRepository.ts";
 
 describe("XdgHistoryRepository", () => {
   let dir: string;
@@ -29,6 +32,25 @@ describe("XdgHistoryRepository", () => {
     const raw = await readFile(join(dir, "history.jsonl"), "utf8");
     return raw.split("\n").filter((l) => l.length > 0).length;
   };
+
+  describe("unreadable history file", () => {
+    it("loads as empty instead of rejecting when the path is a directory", async () => {
+      const { mkdir } = await import("node:fs/promises");
+      await mkdir(join(dir, "history.jsonl"));
+
+      await expect(repo.recent(10)).resolves.toEqual([]);
+      await expect(repo.search("x", 10)).resolves.toEqual([]);
+    });
+
+    it("refuses to append so an unread file is never overwritten", async () => {
+      const { mkdir } = await import("node:fs/promises");
+      await mkdir(join(dir, "history.jsonl"));
+
+      await expect(
+        repo.append({ sql: "SELECT 1", outcome: "ok", timestamp: 1 }),
+      ).rejects.toMatchObject({ code: "EISDIR" });
+    });
+  });
 
   describe("append", () => {
     it("writes a JSON-encoded line per entry", async () => {

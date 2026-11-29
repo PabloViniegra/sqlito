@@ -15,6 +15,7 @@ describe("formatBorderedTable", () => {
     expect(formatBorderedTable([], [], 80)).toEqual({
       lines: [],
       rowCells: [],
+      rowNulls: [],
       hiddenColumns: 0,
       hiddenLeft: 0,
       hiddenRight: 0,
@@ -131,5 +132,18 @@ describe("formatBorderedTable", () => {
     expect(clamped.visibleStart).toBe(clamped.maxColumnOffset);
     expect(clamped.hiddenRight).toBe(0);
     expect(clamped.lines[3]).toContain("v9");
+  });
+});
+
+describe("formatBorderedTable column names", () => {
+  it("escapes control characters in a column name", () => {
+    const table = formatBorderedTable(
+      [{ name: "a\nb\u001b[2J", type: null }],
+      [[1]],
+      80,
+    );
+
+    expect(table.lines.join("")).not.toContain("\u001b");
+    expect(table.lines[1]).toContain("a\\nb\\x1b[2J");
   });
 });

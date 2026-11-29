@@ -3,6 +3,8 @@ import { memo } from "react";
 import stringWidth from "string-width";
 import type { QueryOutcome } from "../../domain/sql/QueryOutcome.ts";
 import { outcomeTag, type OutcomeTag } from "../../domain/sql/outcomeTag.ts";
+import { firstKeyword } from "../../domain/sql/stripSqlComments.ts";
+import { plural } from "../../shared/utils/plural.ts";
 import type { Theme } from "../../domain/theme/Theme.ts";
 import {
   DEFAULT_VIEW_MODE,
@@ -170,6 +172,7 @@ function tagColor(theme: Theme, tag: OutcomeTag): string {
     case "WRITE":
       return theme.tokens.writes;
     case "DDL":
+    case "TX":
       return theme.tokens.success;
     case "ERROR":
       return theme.tokens.error;
@@ -195,23 +198,27 @@ function classify(sql: string, outcome: QueryOutcome): string {
   if (trimmed.startsWith(".")) {
     return trimmed.split(/\s+/)[0]!.slice(1).toUpperCase() || "COMMAND";
   }
-  const firstWord = trimmed.split(/\s+/)[0]?.toLowerCase();
-  if (firstWord === undefined || firstWord === "") return "QUERY";
-  return firstWord.toUpperCase();
+  return firstKeyword(trimmed) ?? "QUERY";
 }
 
 function metadataFor(outcome: QueryOutcome): string {
   switch (outcome.kind) {
     case "rows":
-      return `${outcome.rows.length} rows`;
+      if (outcome.totalRows !== undefined) {
+        return `${outcome.rows.length} of ${plural(outcome.totalRows, "row")}`;
+      }
+      if (outcome.truncated === true) return `${outcome.rows.length}+ rows`;
+      return plural(outcome.rows.length, "row");
     case "affected":
-      return `${outcome.changes} rows affected`;
+      return `${plural(outcome.changes, "row")} affected`;
     case "side-effect":
       return "side effect";
+    case "transaction":
+      return "transaction";
     case "plan":
       return `${outcome.nodes.length} node${outcome.nodes.length === 1 ? "" : "s"}`;
     case "error":
-      return "aborted";
+      return outcome.cancelled === true ? "cancelled" : "failed";
   }
 }
 

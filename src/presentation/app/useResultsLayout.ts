@@ -69,7 +69,9 @@ export function calculateResultsLayout({
 }: ResultsLayoutInput): AppLayout {
   const terminalWidth = normalizeTerminalColumns(columns);
   const prefix =
-    state.reverseSearch !== null ? "(reverse-i-search):" : undefined;
+    state.reverseSearch !== null
+      ? `(reverse-i-search)\`${state.reverseSearch.query}\`: `
+      : undefined;
 
   const popup = state.autocomplete;
   const suggestions =
@@ -103,16 +105,24 @@ export function calculateResultsLayout({
   const overlayActive =
     palette !== null || popup !== null || inspector !== null;
   const inputLines = overlayActive ? 1 : promptLines;
-  const nominalHeaderLines = headerLines(terminalWidth);
+  const nominalHeaderLines = headerLines(terminalWidth, rows);
   const headerVisible = rows >= nominalHeaderLines + inputLines;
   const headerSlotLines = headerVisible ? nominalHeaderLines : 0;
   const availableStatusLines = Math.max(0, rows - headerSlotLines - inputLines);
   const baseStatusLines = availableStatusLines > 0 ? 2 : 0;
+  // long dot-command output (.help, .tables) must not starve the results area
+  const messageCap = Math.max(
+    1,
+    Math.floor(availableStatusLines / 2) - baseStatusLines,
+  );
   const desiredStatusLines =
     baseStatusLines +
     (state.statusMessage === null
       ? 0
-      : countWrappedLines(state.statusMessage.text, terminalWidth - 4));
+      : Math.min(
+          messageCap,
+          countWrappedLines(state.statusMessage.text, terminalWidth - 4),
+        ));
   const statusMaxLines = Math.min(availableStatusLines, desiredStatusLines);
   const statusVisible = statusMaxLines > 0;
   const compactStatus = statusMaxLines === 1;

@@ -264,4 +264,70 @@ describe("GetAutocompleteSuggestions", () => {
       expect(result).toEqual([{ label: "a", kind: "column" }]);
     });
   });
+
+  describe("QA regressions", () => {
+    const many = Array.from({ length: 500 }, (_, i) => ({
+      name: `tbl_${i}`,
+      kind: "table" as const,
+      columns: [],
+    }));
+
+    it("returns every match for a typed prefix so the popup can scroll", () => {
+      const sut = new GetAutocompleteSuggestions(stubSchema(many));
+
+      const result = sut.suggest("tbl_4", {});
+
+      expect(result.map((s) => s.label)).toContain("tbl_499");
+    });
+
+    it("resolves the referenced table regardless of case", () => {
+      const sut = new GetAutocompleteSuggestions(
+        stubSchema([{ ...USERS_TABLE, name: "Users" }]),
+      );
+
+      const result = sut.suggest("", { referencedTable: "users" });
+
+      expect(result.map((s) => s.label)).toEqual(["id", "age", "email"]);
+    });
+
+    it("offers tables before keywords right after FROM", () => {
+      const sut = new GetAutocompleteSuggestions(
+        stubSchema([{ name: "orders", kind: "table", columns: [] }]),
+      );
+
+      expect(sut.suggest("or", { precedingToken: "FROM" })[0]?.label).toBe(
+        "orders",
+      );
+      expect(sut.suggest("", { precedingToken: "FROM" })[0]?.label).toBe(
+        "orders",
+      );
+    });
+
+    it("offers the columns of the tables in scope first", () => {
+      const sut = new GetAutocompleteSuggestions(
+        stubSchema([USERS_TABLE, POSTS_TABLE]),
+      );
+
+      const result = sut.suggest("e", { scopeTables: ["USERS"] });
+
+      expect(result[0]).toEqual({
+        label: "email",
+        kind: "column",
+        detail: "TEXT",
+      });
+    });
+
+    it("offers columns from every table when no table is in scope", () => {
+      const sut = new GetAutocompleteSuggestions(
+        stubSchema([USERS_TABLE, POSTS_TABLE]),
+      );
+
+      const columns = sut
+        .suggest("ag", {})
+        .filter((s) => s.kind === "column")
+        .map((s) => s.label);
+
+      expect(columns).toEqual(["age"]);
+    });
+  });
 });

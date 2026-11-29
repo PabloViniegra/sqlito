@@ -1,6 +1,6 @@
 import type { QueryOutcome } from "./QueryOutcome.ts";
 
-export type OutcomeTag = "READ" | "WRITE" | "DDL" | "ERROR" | "PLAN";
+export type OutcomeTag = "READ" | "WRITE" | "DDL" | "TX" | "ERROR" | "PLAN";
 
 export function outcomeTag(outcome: QueryOutcome): OutcomeTag {
   switch (outcome.kind) {
@@ -10,6 +10,8 @@ export function outcomeTag(outcome: QueryOutcome): OutcomeTag {
       return "WRITE";
     case "side-effect":
       return "DDL";
+    case "transaction":
+      return "TX";
     case "plan":
       return "PLAN";
     case "error":

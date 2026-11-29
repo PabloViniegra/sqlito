@@ -20,7 +20,14 @@ export function fakeStdout(columns = 80, rows = 24): FakeStdout {
   stream.rows = rows;
   stream.buffer = "";
   stream.frames = [];
-  stream.write = (chunk: string | Uint8Array): boolean => {
+  stream.write = (
+    chunk: string | Uint8Array,
+    encodingOrDone?: BufferEncoding | ((error?: Error | null) => void),
+    done?: (error?: Error | null) => void,
+  ): boolean => {
+    const callback =
+      typeof encodingOrDone === "function" ? encodingOrDone : done;
+    if (callback !== undefined) setImmediate(() => callback(null));
     const raw = chunk.toString();
     stream.buffer += raw;
     const text = stripAnsi(raw).replace(/\r/g, "");

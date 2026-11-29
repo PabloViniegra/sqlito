@@ -12,6 +12,30 @@ const leaf: PlanNode = {
 };
 
 describe("renderOutcomeChip", () => {
+  it("marks a capped row count", () => {
+    expect(
+      renderOutcomeChip({
+        kind: "rows",
+        columns: [],
+        rows: [[1]],
+        truncated: true,
+      }),
+    ).toEqual({ tag: "READ", detail: "1+" });
+  });
+
+  it("renders TX for transaction control", () => {
+    expect(renderOutcomeChip({ kind: "transaction" })).toEqual({
+      tag: "TX",
+      detail: "",
+    });
+  });
+
+  it("renders the singular for one affected row", () => {
+    expect(
+      renderOutcomeChip({ kind: "affected", changes: 1, lastInsertRowid: 0 }),
+    ).toEqual({ tag: "WRITE", detail: "1 row" });
+  });
+
   it("renders READ <rows.length> for a rows outcome", () => {
     const outcome: QueryOutcome = {
       kind: "rows",

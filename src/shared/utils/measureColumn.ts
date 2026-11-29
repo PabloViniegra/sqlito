@@ -29,32 +29,23 @@ export function computeColumnWidths(
   const sumDesired = desired.reduce((a, b) => a + b, 0);
   if (sumDesired <= available) return desired;
 
-  // every column keeps a readable floor; leftover goes proportionally to the hungriest
-  const floorWidth = Math.min(
-    MIN_COL_WIDTH,
-    Math.floor(available / columns.length),
+  // max-min fair share: narrow columns keep their full width and only the
+  // columns wider than an equal split compete for what is left
+  const widths = new Array<number>(columns.length).fill(0);
+  const order = [...desired.keys()].sort(
+    (a, b) => desired[a]! - desired[b]! || b - a,
   );
-  const base = desired.map((d) => Math.min(d, floorWidth));
-  const leftover = available - base.reduce((a, b) => a + b, 0);
-  const excess = desired.map((d, i) => d - base[i]!);
-  const sumExcess = excess.reduce((a, b) => a + b, 0);
-  const widths = base.map((b, i) =>
-    sumExcess === 0 ? b : b + Math.floor((excess[i]! * leftover) / sumExcess),
-  );
-
-  let used = widths.reduce((a, b) => a + b, 0);
-  const order = [...desired.keys()].sort((a, b) => desired[b]! - desired[a]!);
-  while (used < available) {
-    let grew = false;
-    for (const i of order) {
-      if (used >= available) break;
-      if (widths[i]! < desired[i]!) {
-        widths[i]! += 1;
-        used += 1;
-        grew = true;
-      }
-    }
-    if (!grew) break;
+  let remaining = available;
+  order.forEach((col, rank) => {
+    const share = Math.floor(remaining / (order.length - rank));
+    widths[col] = Math.min(desired[col]!, share);
+    remaining -= widths[col]!;
+  });
+  for (const col of [...order].reverse()) {
+    if (remaining <= 0) break;
+    const grow = Math.min(remaining, desired[col]! - widths[col]!);
+    widths[col]! += grow;
+    remaining -= grow;
   }
 
   return widths;

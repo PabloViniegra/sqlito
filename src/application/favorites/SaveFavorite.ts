@@ -8,6 +8,8 @@ export class EmptyFavoriteSql extends Error {
   }
 }
 
+export type SaveFavoriteResult = { favorite: Favorite; replaced: boolean };
+
 export class SaveFavorite {
   private readonly repo: FavoritesRepository;
 
@@ -15,10 +17,11 @@ export class SaveFavorite {
     this.repo = repo;
   }
 
-  async save(name: string, sql: string): Promise<Favorite> {
+  async save(name: string, sql: string): Promise<SaveFavoriteResult> {
     if (sql.trim() === "") throw new EmptyFavoriteSql();
+    const replaced = (await this.repo.get(name)) !== undefined;
     const favorite: Favorite = { name, sql, updatedAt: Date.now() };
     await this.repo.save(favorite);
-    return favorite;
+    return { favorite, replaced };
   }
 }

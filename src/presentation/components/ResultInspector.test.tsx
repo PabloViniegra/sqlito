@@ -16,6 +16,28 @@ const outcome = {
 };
 
 describe("ResultInspector", () => {
+  it("says the row total is capped when the result was truncated", async () => {
+    const frame = plain(
+      await renderInkFrame(
+        <ResultInspector
+          outcome={{ ...outcome, truncated: true }}
+          inspector={{
+            rowIndex: 0,
+            colIndex: 0,
+            scope: "cell",
+            scrollOffset: 0,
+          }}
+          theme={DEFAULT_THEME}
+          columns={60}
+          maxLines={10}
+        />,
+        { columns: 60 },
+      ),
+    );
+
+    expect(frame).toContain("row 1/2+ ");
+  });
+
   it("renders pretty-printed JSON in cell scope", async () => {
     const frame = plain(
       await renderInkFrame(

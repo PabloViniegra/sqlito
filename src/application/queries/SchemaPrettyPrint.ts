@@ -19,10 +19,16 @@ export class SchemaPrettyPrint {
 
   async tables(): Promise<string> {
     const rows = await this.rows(
-      `SELECT name FROM sqlite_master WHERE ${TABLE_OR_VIEW} AND ${USER_OBJECT} ORDER BY name`,
+      `SELECT schema, name, type FROM pragma_table_list WHERE type IN ('table','view','virtual') AND ${USER_OBJECT} ORDER BY schema <> 'main', schema, name`,
     );
     if (rows.length === 0) return "No tables";
-    return rows.map((row) => String(row[0])).join("\n");
+    return rows
+      .map(([schema, name, type]) => {
+        const prefix = schema === "main" ? "" : `${String(schema)}.`;
+        const suffix = type === "view" ? " (view)" : "";
+        return `${prefix}${String(name)}${suffix}`;
+      })
+      .join("\n");
   }
 
   async indexes(): Promise<string> {
@@ -48,7 +54,7 @@ export class SchemaPrettyPrint {
     }
 
     const tableRows = await this.rows(
-      `SELECT sql FROM sqlite_master WHERE ${TABLE_OR_VIEW} AND name = :name AND ${USER_OBJECT}`,
+      `SELECT sql FROM sqlite_master WHERE ${TABLE_OR_VIEW} AND name = :name COLLATE NOCASE AND ${USER_OBJECT}`,
       { name: table },
     );
     if (tableRows.length === 0) {
@@ -56,7 +62,7 @@ export class SchemaPrettyPrint {
     }
 
     const indexRows = await this.rows(
-      `SELECT sql FROM sqlite_master WHERE type='index' AND tbl_name = :name AND ${USER_OBJECT} AND sql IS NOT NULL ORDER BY name`,
+      `SELECT sql FROM sqlite_master WHERE type='index' AND tbl_name = :name COLLATE NOCASE AND ${USER_OBJECT} AND sql IS NOT NULL ORDER BY name`,
       { name: table },
     );
 

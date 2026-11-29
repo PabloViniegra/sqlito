@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
-import type { HistoryEntry } from "../../domain/history/HistoryEntry.ts";
+import {
+  HISTORY_CAP,
+  type HistoryEntry,
+} from "../../domain/history/HistoryEntry.ts";
 import type { QueryOutcome } from "../../domain/sql/QueryOutcome.ts";
 import { HIGH_CONTRAST_THEME } from "../../domain/theme/Theme.ts";
 import type { ReadlineState } from "./readline.ts";
-import { appReducer, initialState } from "./appReducer.ts";
+import { appReducer, initialState, MAX_PAST_QUERIES } from "./appReducer.ts";
 
 function rl(text: string, cursor?: number): ReadlineState {
   return { text, cursor: cursor ?? text.length };
@@ -510,6 +513,52 @@ describe("appReducer", () => {
 
       expect(next.history.entries).toEqual([prior, entry]);
     });
+
+    it("keeps at most HISTORY_CAP entries, like the history file", () => {
+      const full = Array.from({ length: HISTORY_CAP }, (_, i) => ({
+        sql: `SELECT ${i}`,
+        outcome: "ok" as const,
+        timestamp: i,
+      }));
+      const state = { ...initialState, history: { entries: full } };
+      const next = appReducer(state, { type: "recordQuery", entry, outcome });
+
+      expect(next.history.entries).toHaveLength(HISTORY_CAP);
+      expect(next.history.entries.at(-1)).toEqual(entry);
+      expect(next.history.entries[0]?.sql).toBe("SELECT 1");
+    });
+  });
+
+  describe("recordResult", () => {
+    it("shows the result without adding a history entry", () => {
+      const outcome: QueryOutcome = { kind: "rows", columns: [], rows: [] };
+      const next = appReducer(initialState, {
+        type: "recordResult",
+        sql: "EXPLAIN QUERY PLAN SELECT 1",
+        outcome,
+      });
+
+      expect(next.history.entries).toEqual([]);
+      expect(next.pastQueries).toEqual([
+        { id: 1, sql: "EXPLAIN QUERY PLAN SELECT 1", outcome },
+      ]);
+    });
+
+    it("forgets the oldest results beyond MAX_PAST_QUERIES so memory stays bounded", () => {
+      const outcome: QueryOutcome = { kind: "rows", columns: [], rows: [] };
+      let state = initialState;
+      for (let i = 0; i < MAX_PAST_QUERIES + 5; i++) {
+        state = appReducer(state, {
+          type: "recordResult",
+          sql: `SELECT ${i}`,
+          outcome,
+        });
+      }
+
+      expect(state.pastQueries).toHaveLength(MAX_PAST_QUERIES);
+      expect(state.pastQueries[0]?.sql).toBe("SELECT 5");
+      expect(state.pastQueries.at(-1)?.id).toBe(MAX_PAST_QUERIES + 5);
+    });
   });
 
   describe("recordError", () => {
@@ -555,17 +604,17 @@ describe("appReducer", () => {
     it("opens reverse-search with an empty query", () => {
       const next = appReducer(initialState, { type: "reverseSearchOpen" });
 
-      expect(next.reverseSearch).toEqual({ query: "" });
+      expect(next.reverseSearch).toEqual({ query: "", skip: 0 });
     });
 
     it("replaces a previously open reverse-search", () => {
       const state = {
         ...initialState,
-        reverseSearch: { query: "old" },
+        reverseSearch: { query: "old", skip: 0 },
       };
       const next = appReducer(state, { type: "reverseSearchOpen" });
 
-      expect(next.reverseSearch).toEqual({ query: "" });
+      expect(next.reverseSearch).toEqual({ query: "", skip: 0 });
     });
   });
 
@@ -573,7 +622,7 @@ describe("appReducer", () => {
     it("updates the query string", () => {
       const state = {
         ...initialState,
-        reverseSearch: { query: "" },
+        reverseSearch: { query: "", skip: 0 },
       };
       const next = appReducer(state, {
         type: "reverseSearchChange",
@@ -597,7 +646,7 @@ describe("appReducer", () => {
     it("closes reverse-search", () => {
       const state = {
         ...initialState,
-        reverseSearch: { query: "sel" },
+        reverseSearch: { query: "sel", skip: 0 },
       };
       const next = appReducer(state, { type: "reverseSearchCommit" });
 
@@ -615,7 +664,7 @@ describe("appReducer", () => {
       const state = {
         ...initialState,
         prompt: rl("typed"),
-        reverseSearch: { query: "sel" },
+        reverseSearch: { query: "sel", skip: 0 },
         history: { entries: [prior] },
       };
       const next = appReducer(state, { type: "reverseSearchCancel" });
@@ -725,7 +774,7 @@ describe("appReducer", () => {
     it("closes an open reverse-search on submit", () => {
       const state = {
         ...initialState,
-        reverseSearch: { query: "sel" },
+        reverseSearch: { query: "sel", skip: 0 },
       };
       const next = appReducer(state, {
         type: "submit",

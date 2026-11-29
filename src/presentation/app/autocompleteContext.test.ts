@@ -3,6 +3,7 @@ import {
   deriveAutocompleteContext,
   findReferencedTable,
   parseFromClause,
+  trailingToken,
 } from "./autocompleteContext.ts";
 
 describe("parseFromClause", () => {
@@ -115,7 +116,10 @@ describe("deriveAutocompleteContext", () => {
 
   it("falls back to plain prefix when identifier is unknown", () => {
     const unrelated = deriveAutocompleteContext("SELECT * FROM users u. z.");
-    expect(unrelated).toEqual({ prefix: "z.", context: {} });
+    expect(unrelated).toEqual({
+      prefix: "z.",
+      context: { scopeTables: ["users"] },
+    });
   });
 
   it("preserves uppercase typing and resolves it to the alias", () => {
@@ -125,5 +129,80 @@ describe("deriveAutocompleteContext", () => {
       prefixBase: "U.",
       context: { referencedTable: "users" },
     });
+  });
+});
+
+describe("deriveAutocompleteContext resolves qualified columns", () => {
+  const referenced = (prompt: string, cursor?: number) =>
+    deriveAutocompleteContext(prompt, cursor).context.referencedTable;
+
+  it("matches the alias regardless of case", () => {
+    expect(referenced("select * from users U where u.")).toBe("users");
+  });
+
+  it("accepts unicode table names and aliases", () => {
+    expect(referenced("select * from café ç where ç.")).toBe("café");
+  });
+
+  it("unquotes a quoted table name", () => {
+    expect(referenced('select * from "order items" oi where oi.')).toBe(
+      "order items",
+    );
+  });
+
+  it("qualifies through the quoted table name itself", () => {
+    const ac = deriveAutocompleteContext(
+      'select * from "order items" where "order items".q',
+    );
+    expect(ac).toEqual({
+      prefix: "q",
+      prefixBase: '"order items".',
+      context: { referencedTable: "order items" },
+    });
+  });
+
+  it("resolves an alias declared by a JOIN", () => {
+    expect(referenced("select * from a join tbl_1 t on t.")).toBe("tbl_1");
+  });
+
+  it("does not treat a clause keyword as an alias", () => {
+    expect(referenced("select * from users where users.")).toBe("users");
+  });
+
+  it("stops the token at a comma", () => {
+    const ac = deriveAutocompleteContext("select u.id,u. from users u", 14);
+    expect(ac).toEqual({
+      prefix: "",
+      prefixBase: "u.",
+      context: { referencedTable: "users" },
+    });
+  });
+});
+
+describe("deriveAutocompleteContext uses the cursor", () => {
+  it("takes the word before the cursor, not the end of the prompt", () => {
+    const ac = deriveAutocompleteContext("select * from Use where x = 1", 17);
+    expect(ac.prefix).toBe("Use");
+    expect(ac.context.precedingToken).toBe("FROM");
+  });
+
+  it("lists the tables in scope for unqualified column completion", () => {
+    const ac = deriveAutocompleteContext("select na from users u join posts p");
+    expect(ac).toEqual({
+      prefix: "p",
+      context: { scopeTables: ["users", "posts"] },
+    });
+    expect(
+      deriveAutocompleteContext("select na from users u join posts p", 9),
+    ).toEqual({ prefix: "na", context: { scopeTables: ["users", "posts"] } });
+  });
+});
+
+describe("trailingToken", () => {
+  it("returns the identifier chain that ends at the cursor", () => {
+    expect(trailingToken("where u.id,u.na")).toBe("u.na");
+    expect(trailingToken('from "order items".q')).toBe('"order items".q');
+    expect(trailingToken("x = (sel")).toBe("sel");
+    expect(trailingToken("from ")).toBe("");
   });
 });

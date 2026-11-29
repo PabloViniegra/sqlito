@@ -32,6 +32,7 @@ describe("handleReverseSearchInput", () => {
       },
       promptBeforeReverse: "SELECT 1",
       query: "sel",
+      skip: 0,
       entries: [],
       dispatch,
     });
@@ -56,6 +57,7 @@ describe("handleReverseSearchInput", () => {
       },
       promptBeforeReverse: "SELECT 1",
       query: "sel",
+      skip: 0,
       entries: [],
       dispatch,
     });

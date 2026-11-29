@@ -1,3 +1,4 @@
+import { plural } from "../../shared/utils/plural.ts";
 import { outcomeTag } from "../../domain/sql/outcomeTag.ts";
 import type { QueryOutcome } from "../../domain/sql/QueryOutcome.ts";
 
@@ -10,14 +11,20 @@ export function renderOutcomeChip(outcome: QueryOutcome): OutcomeChipText {
   const tag = outcomeTag(outcome);
   switch (outcome.kind) {
     case "rows":
-      return { tag, detail: String(outcome.rows.length) };
+      return {
+        tag,
+        detail: `${outcome.rows.length}${outcome.truncated === true ? "+" : ""}`,
+      };
     case "affected":
       return {
         tag,
         detail:
-          outcome.changes === 0 ? "0 rows matched" : `${outcome.changes} rows`,
+          outcome.changes === 0
+            ? "0 rows matched"
+            : plural(outcome.changes, "row"),
       };
     case "side-effect":
+    case "transaction":
       return { tag, detail: "" };
     case "plan":
       return { tag, detail: String(outcome.nodes.length) };

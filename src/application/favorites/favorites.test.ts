@@ -8,7 +8,11 @@ import { ForgetFavorite } from "./ForgetFavorite.ts";
 describe("SaveFavorite", () => {
   it("persists a favorite and returns it", async () => {
     const repo = fakeFavoritesRepository();
-    const saved = await new SaveFavorite(repo).save("top", "SELECT 1");
+    const { favorite: saved, replaced } = await new SaveFavorite(repo).save(
+      "top",
+      "SELECT 1",
+    );
+    expect(replaced).toBe(false);
     expect(saved.name).toBe("top");
     expect(saved.sql).toBe("SELECT 1");
     expect(saved.updatedAt).toEqual(expect.any(Number));
@@ -29,7 +33,8 @@ describe("SaveFavorite", () => {
     const repo = fakeFavoritesRepository();
     const save = new SaveFavorite(repo);
     await save.save("q", "SELECT 1");
-    await save.save("q", "SELECT 2");
+    const { replaced } = await save.save("q", "SELECT 2");
+    expect(replaced).toBe(true);
     expect((await repo.list()).length).toBe(1);
     expect(await repo.get("q")).toMatchObject({ sql: "SELECT 2" });
   });

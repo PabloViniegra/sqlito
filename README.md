@@ -62,7 +62,7 @@ is a layer on top of that one command.
 | **Never blocks**             | Queries run in a background process, so a long one never freezes the UI and `Ctrl+C` cancels it. |
 | **Clear outcomes**           | Every result carries a colored tag: READ, WRITE, DDL, ERROR or PLAN.                             |
 | **Autocomplete**             | `Tab` completes table and column names from the live schema.                                     |
-| **History**                  | Persistent per database, with Up / Down recall and `Ctrl+R` reverse search.                      |
+| **History**                  | Persistent and shared across databases (last 1000), with Up / Down recall and `Ctrl+R` search.   |
 | **Command palette**          | `Ctrl+P` surfaces every dot-command.                                                             |
 | **Query plans**              | `.explain` re-runs the last query as `EXPLAIN QUERY PLAN` and draws the tree.                    |
 | **Output modes**             | `.mode` switches between `table`, `vertical`, `json`, `jsonl` and `markdown`.                    |
@@ -178,7 +178,7 @@ Inside the result inspector:
 | `.favorites`            | List saved favourites.                                                             |
 | `.run <name>`           | Load a favourite's SQL into the prompt.                                            |
 | `.forget <name>`        | Delete a favourite.                                                                |
-| `.theme <name>`         | Switch the active theme (`default`, `high-contrast`).                              |
+| `.theme [name]`         | Show or switch the active theme (`default`, `high-contrast`).                      |
 | `.mode [name]`          | Show or switch the output mode (`table`, `vertical`, `json`, `jsonl`, `markdown`). |
 | `.inspect`              | Open the result inspector (same as `Ctrl+O`).                                      |
 | `.export <path>`        | Export the last result to a CSV file.                                              |

@@ -6,7 +6,8 @@ import {
   formatBorderedTable,
   type BorderedTable,
 } from "./formatBorderedTable.ts";
-import { formatCell, truncateCell } from "./formatCell.ts";
+import { blobHex } from "../../domain/sql/blobHex.ts";
+import { formatCell, truncateCell, withSafeNames } from "./formatCell.ts";
 import { computeColumnWidths } from "./measureColumn.ts";
 import { wrapPrompt } from "./wrapPrompt.ts";
 
@@ -91,7 +92,11 @@ export function formatRowsForMode(
   }
 }
 
-type JsonValue = string | number | boolean | null;
+type JsonValue = string | number | boolean | null | object;
+
+// SAFETY: Node >=22 ships JSON.rawJSON (engines field); lib.d.ts lacks it. JSON has
+// no literal for these, so they would otherwise become strings or null
+const { rawJSON } = JSON as JSON & { rawJSON: (text: string) => object };
 
 function rowToObject(
   columns: readonly Column[],
@@ -111,6 +116,9 @@ function rowToObject(
 
 function normalizeJsonValue(value: unknown): JsonValue {
   if (value === null || value === undefined) return null;
+  if (typeof value === "number" && !Number.isFinite(value)) {
+    return rawJSON(value > 0 ? "1e999" : "-1e999");
+  }
   if (
     typeof value === "string" ||
     typeof value === "number" ||
@@ -118,8 +126,8 @@ function normalizeJsonValue(value: unknown): JsonValue {
   ) {
     return value;
   }
-  if (typeof value === "bigint") return value.toString();
-  if (value instanceof Uint8Array) return "<binary>";
+  if (typeof value === "bigint") return rawJSON(value.toString());
+  if (value instanceof Uint8Array) return { $blob: blobHex(value) };
   return formatCell(value);
 }
 
@@ -131,10 +139,11 @@ function wrapToWidth(text: string, width: number): string[] {
 }
 
 function formatVerticalRows(
-  columns: readonly Column[],
+  rawColumns: readonly Column[],
   rows: readonly unknown[][],
   terminalWidth: number,
 ): string[] {
+  const columns = withSafeNames(rawColumns);
   if (columns.length === 0 || rows.length === 0) return [];
   const width = Math.max(1, terminalWidth);
   const longestKey = columns.reduce(
@@ -199,11 +208,12 @@ function escapeMarkdownCell(text: string): string {
 }
 
 function formatMarkdownRows(
-  columns: readonly Column[],
+  rawColumns: readonly Column[],
   rows: readonly unknown[][],
   terminalWidth: number,
   columnOffset: number,
 ): FormattedRowsResult {
+  const columns = withSafeNames(rawColumns);
   if (columns.length === 0) {
     return {
       mode: "markdown",

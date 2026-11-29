@@ -31,10 +31,21 @@ describe("formatCell", () => {
     expect(formatCell("")).toBe("");
   });
 
-  it("measures ANSI-styled strings by visible width", () => {
+  it("shows terminal escapes stored in data instead of emitting them", () => {
     const styled = "\u001b[31mhello\u001b[39m";
-    expect(formatCell(styled)).toBe(styled);
-    expect(stringWidth(formatCell(styled))).toBe(5);
+    expect(formatCell(styled)).toBe("\\x1b[31mhello\\x1b[39m");
+    expect(formatCell("\u001b]8;;http://x\u001b\\")).not.toContain("\u001b");
+  });
+
+  it("makes layout-breaking characters visible", () => {
+    expect(formatCell("a\nb\rc\td")).toBe("a\\nb\\rc\\td");
+    expect(formatCell("\b\u0007\u007f\u009b")).toBe("\\x08\\x07\\x7f\\x9b");
+    expect(formatCell("\u202eevil")).toBe("\\u{202e}evil");
+    expect(formatCell("a\u200bb\ufeff")).toBe("a\\u{200b}b\\u{feff}");
+  });
+
+  it("keeps emoji joiner sequences intact", () => {
+    expect(formatCell("👩\u200d💻")).toBe("👩\u200d💻");
   });
 
   it("falls back to JSON.stringify for nested objects", () => {
@@ -42,12 +53,16 @@ describe("formatCell", () => {
     expect(formatCell([1, 2])).toBe("[1,2]");
   });
 
-  it('renders Buffer values as "<binary>"', () => {
-    expect(formatCell(Buffer.from("hi"))).toBe("<binary>");
+  it("renders blobs as a hex literal with their size", () => {
+    expect(formatCell(Buffer.from("hi"))).toBe("x'6869' (2 B)");
+    expect(formatCell(new Uint8Array([0xde, 0xad, 0xbe, 0xef]))).toBe(
+      "x'DEADBEEF' (4 B)",
+    );
   });
 
-  it('renders blobs cloned across the worker boundary as "<binary>"', () => {
-    expect(formatCell(new Uint8Array([104, 105]))).toBe("<binary>");
+  it("abbreviates long blobs after eight bytes", () => {
+    const blob = new Uint8Array(Array.from({ length: 20 }, (_, i) => i));
+    expect(formatCell(blob)).toBe("x'0001020304050607…' (20 B)");
   });
 });
 

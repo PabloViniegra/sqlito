@@ -1,4 +1,5 @@
 import { fork, type ChildProcess } from "node:child_process";
+import { rm } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import {
   DatabaseError,
@@ -14,6 +15,7 @@ import type {
   WorkerResult,
   WorkerResults,
 } from "./workerProtocol.ts";
+import { tempPathFor } from "./tempPath.ts";
 
 // Under tsx/vitest this module is the .ts source; in the tsup bundle it is
 // dist/cli.js and the worker is emitted next to it as a separate entry.
@@ -47,14 +49,17 @@ type RequestFor<Op extends WorkerRequest["op"]> = Omit<
 export class WorkerDatabase implements Database {
   private readonly path: string;
   private readonly readonly: boolean;
+  private readonly fileMustExist: boolean;
   private worker: ChildProcess | null = null;
   private nextId = 1;
   private readonly pending = new Map<number, Pending>();
   private closed = false;
+  private transactionOpen = false;
 
-  constructor(path: string, { readonly = false } = {}) {
+  constructor(path: string, { readonly = false, fileMustExist = false } = {}) {
     this.path = path;
     this.readonly = readonly;
+    this.fileMustExist = fileMustExist;
     this.worker = this.spawn();
   }
 
@@ -76,7 +81,18 @@ export class WorkerDatabase implements Database {
     params: BindParams,
     dest: string,
   ): Promise<{ rowsWritten: number }> {
-    return this.request<"exportCsv">({ op: "exportCsv", sql, params, dest });
+    // a killed worker cannot clean up after itself, so the parent owns the temp file
+    const tmp = tempPathFor(dest);
+    return this.request<"exportCsv">({
+      op: "exportCsv",
+      sql,
+      params,
+      dest,
+      tmp,
+    }).catch(async (err: unknown) => {
+      await rm(tmp, { force: true });
+      throw err;
+    });
   }
 
   cancel(): boolean {
@@ -85,6 +101,10 @@ export class WorkerDatabase implements Database {
     this.failAll(new QueryCancelled());
     if (!this.closed) this.worker = this.spawn();
     return true;
+  }
+
+  inTransaction(): boolean {
+    return this.transactionOpen;
   }
 
   async close(): Promise<void> {
@@ -97,8 +117,16 @@ export class WorkerDatabase implements Database {
     this.failAll(new DatabaseError("database is closed"));
   }
 
+  /** Synchronous teardown for signal handlers, where an async close never finishes. */
+  terminate(): void {
+    this.closed = true;
+    this.killWorker();
+    this.failAll(new DatabaseError("database is closed"));
+  }
+
   private spawn(): ChildProcess {
-    const child = fork(WORKER_PATH, [this.path, String(this.readonly)], {
+    const args = [this.path, String(this.readonly), String(this.fileMustExist)];
+    const child = fork(WORKER_PATH, args, {
       // advanced serialization keeps bigint, Uint8Array and Infinity intact
       serialization: "advanced",
       stdio: ["ignore", "ignore", "ignore", "ipc"],
@@ -148,6 +176,7 @@ export class WorkerDatabase implements Database {
     const pending = this.pending.get(response.id);
     if (pending === undefined) return;
     this.pending.delete(response.id);
+    this.transactionOpen = response.inTransaction;
     if (this.pending.size === 0 && this.worker !== null) {
       holdProcessOpen(this.worker, false);
     }
@@ -159,6 +188,7 @@ export class WorkerDatabase implements Database {
   }
 
   private failAll(error: Error): void {
+    this.transactionOpen = false;
     const entries = [...this.pending.values()];
     this.pending.clear();
     for (const pending of entries) pending.reject(error);

@@ -12,10 +12,12 @@ export function handleReverseSearchInput(args: {
   key: Key;
   promptBeforeReverse: string;
   query: string;
+  skip: number;
   entries: readonly HistoryEntry[];
   dispatch: AppDispatch;
 }): void {
-  const { input, key, promptBeforeReverse, query, entries, dispatch } = args;
+  const { input, key, promptBeforeReverse, query, skip, entries, dispatch } =
+    args;
   if (key.escape) {
     dispatch({ type: "setPrompt", value: promptBeforeReverse });
     dispatch({ type: "reverseSearchCancel" });
@@ -28,6 +30,13 @@ export function handleReverseSearchInput(args: {
   }
   if (key.return) {
     dispatch({ type: "reverseSearchCommit" });
+    return;
+  }
+  if (key.ctrl && input === "r") {
+    const older = matchNewest(query, entries, skip + 1);
+    if (older === null) return;
+    dispatch({ type: "reverseSearchChange", query, skip: skip + 1 });
+    dispatch({ type: "setPrompt", value: older.sql });
     return;
   }
   const nextQuery =
@@ -46,12 +55,15 @@ export function handleReverseSearchInput(args: {
 function matchNewest(
   query: string,
   entries: readonly HistoryEntry[],
+  skip = 0,
 ): HistoryEntry | null {
   const haystack = query.toLowerCase();
+  let remaining = skip;
   for (let i = entries.length - 1; i >= 0; i--) {
     const entry = entries[i];
     if (entry !== undefined && entry.sql.toLowerCase().includes(haystack)) {
-      return entry;
+      if (remaining === 0) return entry;
+      remaining--;
     }
   }
   return null;

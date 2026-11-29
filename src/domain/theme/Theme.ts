@@ -49,6 +49,8 @@ export const HIGH_CONTRAST_THEME: Theme = {
 
 const THEMES: readonly Theme[] = [DEFAULT_THEME, HIGH_CONTRAST_THEME];
 
+export const THEME_NAMES: readonly string[] = THEMES.map((theme) => theme.name);
+
 export function findTheme(name: string): Theme | undefined {
   return THEMES.find((theme) => theme.name === name);
 }

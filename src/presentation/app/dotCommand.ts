@@ -1,3 +1,4 @@
+import { plural } from "../../shared/utils/plural.ts";
 import type { ExportCsv } from "../../application/commands/ExportCsv.ts";
 import type { CopyCsv } from "../../application/commands/CopyCsv.ts";
 import { COMMAND_DESCRIPTORS } from "../../application/commands/commandRegistry.ts";
@@ -12,6 +13,7 @@ import type { SaveFavorite } from "../../application/favorites/SaveFavorite.ts";
 import type { RunFavorite } from "../../application/favorites/RunFavorite.ts";
 import type { ForgetFavorite } from "../../application/favorites/ForgetFavorite.ts";
 import type { SwitchTheme } from "../../application/theme/SwitchTheme.ts";
+import { THEME_NAMES } from "../../domain/theme/Theme.ts";
 import {
   InvalidVariableName,
   type SessionVariables,
@@ -46,6 +48,7 @@ export type DotCommandDeps = {
   favorites: readonly [string, string][];
   switchTheme: SwitchTheme;
   viewMode: ViewMode;
+  themeName: string;
   expandedRowsOutcome: Extract<QueryOutcome, { kind: "rows" }> | null;
 };
 
@@ -181,14 +184,15 @@ async function runSave(deps: DotCommandDeps, name: string): Promise<void> {
     setStatus(deps, "nothing to save (run a query first)", "error");
     return;
   }
+  let replaced: boolean;
   try {
-    await deps.saveFavorite.save(name, sql);
+    ({ replaced } = await deps.saveFavorite.save(name, sql));
   } catch (err) {
     setStatus(deps, err instanceof Error ? err.message : String(err), "error");
     return;
   }
   deps.dispatch({ type: "commitFavorite", name, sql });
-  setStatus(deps, `saved ${name}`, "info");
+  setStatus(deps, `${replaced ? "replaced" : "saved"} ${name}`, "info");
 }
 
 async function runFavorite(deps: DotCommandDeps, name: string): Promise<void> {
@@ -242,7 +246,7 @@ async function runExplain(deps: DotCommandDeps): Promise<void> {
   }
   deps.showResult(`EXPLAIN QUERY PLAN ${deps.lastSql}`, outcome);
   const count = outcome.kind === "plan" ? countPlanNodes(outcome.nodes) : 0;
-  setStatus(deps, `explained: ${count} nodes`, "info");
+  setStatus(deps, `explained: ${plural(count, "node")}`, "info");
 }
 
 function countPlanNodes(nodes: readonly PlanNode[]): number {
@@ -289,6 +293,7 @@ async function runExport(deps: DotCommandDeps, path: string): Promise<void> {
     setStatus(deps, "No tabular result to export", "error");
     return;
   }
+  setStatus(deps, `Exporting to ${path}… (^C to cancel)`, "info");
   try {
     const result = await deps.exportCsv.run(deps.lastOutcome, path);
     const note = result.partial ? " (loaded rows only)" : "";
@@ -317,7 +322,15 @@ async function runCopy(deps: DotCommandDeps): Promise<void> {
   }
 }
 
-async function runTheme(deps: DotCommandDeps, name: string): Promise<void> {
+async function runTheme(deps: DotCommandDeps, name?: string): Promise<void> {
+  if (name === undefined) {
+    setStatus(
+      deps,
+      `theme: ${deps.themeName} (available: ${THEME_NAMES.join(", ")})`,
+      "info",
+    );
+    return;
+  }
   try {
     const theme = await deps.switchTheme.switch(name);
     deps.dispatch({ type: "setTheme", theme });

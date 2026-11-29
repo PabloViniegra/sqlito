@@ -25,3 +25,14 @@ export function isEnoent<T>(err: T): err is T & { code: "ENOENT" } {
   if (typeof err !== "object" || err === null) return false;
   return "code" in err && err.code === "ENOENT";
 }
+
+export function errorCode(err: unknown): string {
+  if (typeof err === "object" && err !== null && "code" in err) {
+    return String(err.code);
+  }
+  return err instanceof Error ? err.message : String(err);
+}
+
+export function warnOnStderr(message: string): void {
+  console.warn(`sqlito: ${message}`);
+}

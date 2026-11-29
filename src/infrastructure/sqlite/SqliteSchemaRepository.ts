@@ -15,6 +15,7 @@ export class SqliteSchemaRepository implements SchemaRepository {
   private tables: readonly Table[] = [];
   private byName = new Map<string, Table>();
   private generation = 0;
+  private loadedVersion: SqliteValue | undefined;
 
   constructor(db: Database) {
     this.db = db;
@@ -31,7 +32,11 @@ export class SqliteSchemaRepository implements SchemaRepository {
   async refresh(): Promise<void> {
     const generation = ++this.generation;
     let tables: Table[];
+    let version: SqliteValue | undefined;
     try {
+      // the version bumps on any schema change, from this or another connection
+      version = (await rowsOf(this.db, "PRAGMA schema_version"))[0]?.[0];
+      if (version !== undefined && version === this.loadedVersion) return;
       tables = await this.load();
     } catch {
       // callers fire and forget; a cancelled, closed or unreadable connection
@@ -40,6 +45,7 @@ export class SqliteSchemaRepository implements SchemaRepository {
     }
     // an older refresh resolving late must not overwrite a newer snapshot
     if (generation !== this.generation) return;
+    this.loadedVersion = version;
     this.tables = tables;
     this.byName = new Map(tables.map((t) => [t.name, t]));
   }

@@ -168,6 +168,18 @@ describe("readlineReducer", () => {
     expect(next).toEqual({ text: "aXYb", cursor: 3 });
   });
 
+  it("Paste turns CR and CRLF line breaks into LF so SQL comments end at the line", () => {
+    const state = { text: "", cursor: 0 };
+    const next = readlineReducer(state, {
+      type: "Paste",
+      text: "SELECT id, -- c\r  name\r\nFROM t",
+    });
+    expect(next).toEqual({
+      text: "SELECT id, -- c\n  name\nFROM t",
+      cursor: 29,
+    });
+  });
+
   it("Paste at the start prepends the payload", () => {
     const state: ReadlineState = { text: "yz", cursor: 0 };
     const next = readlineReducer(state, { type: "Paste", text: "ab" });

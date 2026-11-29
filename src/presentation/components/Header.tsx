@@ -3,7 +3,7 @@ import { memo } from "react";
 import stringWidth from "string-width";
 import type { Theme } from "../../domain/theme/Theme.ts";
 import { truncateCell } from "../../shared/utils/formatCell.ts";
-import { FULL_HEADER_MIN_COLUMNS } from "../layout/headerLayout.ts";
+import { isCompactHeader } from "../layout/headerLayout.ts";
 import { normalizeTerminalColumns } from "../layout/terminalDimensions.ts";
 import { shouldAnimateIntro, useFrameTicker } from "../hooks/useFrameTicker.ts";
 import { buildIntroSchedule } from "./Header/introSequence.ts";
@@ -34,12 +34,13 @@ type Props = {
   dbPath: string;
   theme: Theme;
   columns?: number;
+  rows?: number;
 };
 
-function HeaderImpl({ dbPath, theme, columns = 80 }: Props) {
+function HeaderImpl({ dbPath, theme, columns = 80, rows = Infinity }: Props) {
   const terminalWidth = normalizeTerminalColumns(columns);
-  const animated =
-    shouldAnimateIntro() && terminalWidth >= FULL_HEADER_MIN_COLUMNS;
+  const compact = isCompactHeader(terminalWidth, rows);
+  const animated = shouldAnimateIntro() && !compact;
   const step = useFrameTicker(
     INTRO_FRAMES.length,
     animated,
@@ -53,7 +54,7 @@ function HeaderImpl({ dbPath, theme, columns = 80 }: Props) {
       </Text>
     );
   }
-  if (terminalWidth < FULL_HEADER_MIN_COLUMNS) {
+  if (compact) {
     return (
       <CompactHeader dbPath={dbPath} theme={theme} columns={terminalWidth} />
     );

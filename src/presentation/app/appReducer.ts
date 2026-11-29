@@ -1,4 +1,7 @@
-import type { HistoryEntry } from "../../domain/history/HistoryEntry.ts";
+import {
+  HISTORY_CAP,
+  type HistoryEntry,
+} from "../../domain/history/HistoryEntry.ts";
 import type { QueryOutcome } from "../../domain/sql/QueryOutcome.ts";
 import { DEFAULT_THEME, type Theme } from "../../domain/theme/Theme.ts";
 import {
@@ -12,6 +15,8 @@ import {
 } from "./readline.ts";
 
 export const MAX_VISIBLE_QUERIES = 5;
+// each entry can hold a full result; older ones stay recallable through history
+export const MAX_PAST_QUERIES = 20;
 
 export type PastQuery = {
   id: number;
@@ -22,6 +27,7 @@ export type PastQuery = {
 export type AutocompleteContext = {
   precedingToken?: string;
   referencedTable?: string;
+  scopeTables?: readonly string[];
 };
 
 export type AutocompleteState = {
@@ -39,6 +45,7 @@ export type StatusMessage = {
 
 export type ReverseSearchState = {
   query: string;
+  skip: number;
 };
 
 export type CommandPaletteState = {
@@ -74,6 +81,7 @@ export type AppState = {
   commandPalette: CommandPaletteState | null;
   /** a statement is executing on the database worker */
   running: boolean;
+  inTransaction: boolean;
 };
 
 export type AppEvent =
@@ -81,7 +89,7 @@ export type AppEvent =
   | { type: "setPrompt"; value: string }
   | { type: "queryStarted" }
   | { type: "setRunning"; running: boolean }
-  | { type: "submit"; outcome: QueryOutcome }
+  | { type: "submit"; outcome: QueryOutcome; inTransaction?: boolean }
   | { type: "exit" }
   | {
       type: "openAutocomplete";
@@ -91,12 +99,13 @@ export type AppEvent =
     }
   | { type: "closeAutocomplete" }
   | { type: "moveAutocomplete"; delta: -1 | 1; count: number }
-  | { type: "commitAutocomplete"; replacement: string }
+  | { type: "commitAutocomplete"; replacement: string; cursor?: number }
   | { type: "loadHistory"; entries: readonly HistoryEntry[] }
   | { type: "recordQuery"; entry: HistoryEntry; outcome: QueryOutcome }
+  | { type: "recordResult"; sql: string; outcome: QueryOutcome }
   | { type: "recordError"; sql: string; outcome: QueryOutcome }
   | { type: "reverseSearchOpen" }
-  | { type: "reverseSearchChange"; query: string }
+  | { type: "reverseSearchChange"; query: string; skip?: number }
   | { type: "reverseSearchCommit" }
   | { type: "reverseSearchCancel" }
   | { type: "exportTo"; path: string }
@@ -142,6 +151,7 @@ export const initialState: AppState = {
   inspector: null,
   commandPalette: null,
   running: false,
+  inTransaction: false,
 };
 
 function wrapIndex(raw: number, count: number): number {
@@ -173,6 +183,7 @@ export function appReducer(state: AppState, event: AppEvent): AppState {
       const next: AppState = {
         ...state,
         running: false,
+        inTransaction: event.inTransaction ?? state.inTransaction,
         statusMessage: null,
         lastOutcome: event.outcome,
         pastQueriesScrollOffset: 0,
@@ -251,6 +262,7 @@ export function appReducer(state: AppState, event: AppEvent): AppState {
         prompt: readlineReducer(state.prompt, {
           type: "Reset",
           text: event.replacement,
+          cursor: event.cursor,
         }),
         autocomplete: null,
       };
@@ -260,35 +272,28 @@ export function appReducer(state: AppState, event: AppEvent): AppState {
         history: { entries: event.entries },
       };
     case "recordQuery": {
-      const nextEntries = [...state.history.entries, event.entry];
-      const id = state.nextPastQueryId;
+      const nextEntries = [...state.history.entries, event.entry].slice(
+        -HISTORY_CAP,
+      );
       return {
-        ...state,
+        ...appendPastQuery(state, event.entry.sql, event.outcome),
         history: { entries: nextEntries },
-        pastQueries: [
-          ...state.pastQueries,
-          { id, sql: event.entry.sql, outcome: event.outcome },
-        ],
-        nextPastQueryId: id + 1,
       };
     }
+    case "recordResult":
+      return appendPastQuery(state, event.sql, event.outcome);
     case "recordError": {
       // errors show in the results flow but stay out of the ↑/Ctrl+R recall corpus
-      const id = state.nextPastQueryId;
-      return {
-        ...state,
-        pastQueries: [
-          ...state.pastQueries,
-          { id, sql: event.sql, outcome: event.outcome },
-        ],
-        nextPastQueryId: id + 1,
-      };
+      return appendPastQuery(state, event.sql, event.outcome);
     }
     case "reverseSearchOpen":
-      return { ...state, reverseSearch: { query: "" } };
+      return { ...state, reverseSearch: { query: "", skip: 0 } };
     case "reverseSearchChange":
       if (state.reverseSearch === null) return state;
-      return { ...state, reverseSearch: { query: event.query } };
+      return {
+        ...state,
+        reverseSearch: { query: event.query, skip: event.skip ?? 0 },
+      };
     case "reverseSearchCommit":
       return { ...state, reverseSearch: null };
     case "reverseSearchCancel":
@@ -449,3 +454,18 @@ export function appReducer(state: AppState, event: AppEvent): AppState {
 }
 
 export type { ReadlineState };
+
+function appendPastQuery(
+  state: AppState,
+  sql: string,
+  outcome: QueryOutcome,
+): AppState {
+  const id = state.nextPastQueryId;
+  return {
+    ...state,
+    pastQueries: [...state.pastQueries, { id, sql, outcome }].slice(
+      -MAX_PAST_QUERIES,
+    ),
+    nextPastQueryId: id + 1,
+  };
+}

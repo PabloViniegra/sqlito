@@ -79,7 +79,7 @@ describe("App REPL render order", () => {
       expect(bPos).toBeLessThan(frankPos);
       expect(frankPos).toBeLessThan(promptPos);
       // the newest write shows its prominent feedback line next to the prompt
-      expect(frame).toContain("✓ INSERT OK · 1 rows · rowid 6");
+      expect(frame).toContain("✓ INSERT OK · 1 row · rowid 6");
     } finally {
       await app.cleanup();
     }
@@ -92,7 +92,7 @@ describe("App REPL render order", () => {
       await app.send(ENTER);
 
       let frame = app.lastFrame();
-      expect(frame).toContain("ERROR · aborted");
+      expect(frame).toContain("ERROR · failed");
       expect(frame).toContain("! SQLITE_ERROR");
       expect(frame).toContain("no such table: missing_table");
       // the error card sits above the prompt
@@ -105,7 +105,7 @@ describe("App REPL render order", () => {
       // collapsed to its one-line header above the newest result
       const errorLine = frame
         .split("\n")
-        .find((l) => l.includes("ERROR · aborted"));
+        .find((l) => l.includes("ERROR · failed"));
       expect(errorLine).toBeDefined();
       expect(errorLine).toContain("SELECT * FROM missing_table");
       expect(frame).not.toContain("! SQLITE_ERROR");

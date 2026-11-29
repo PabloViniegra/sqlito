@@ -58,6 +58,20 @@ describe("computeColumnWidths", () => {
     expect(widths.every((w) => w >= 1)).toBe(true);
   });
 
+  it("gives narrow columns their full width before a huge one takes the rest", () => {
+    const widths = computeColumnWidths(
+      [
+        { name: "name_15", type: null },
+        { name: "payload", type: null },
+        { name: "n", type: null },
+      ],
+      [["name_15", "x".repeat(1000), 79.25]],
+      60,
+    );
+
+    expect(widths).toEqual([7, 48, 5]);
+  });
+
   it("never squeezes a column below MIN_COL_WIDTH when the budget allows it", () => {
     const columns = Array.from({ length: 5 }, (_, i) => ({
       name: `col_${i}`,

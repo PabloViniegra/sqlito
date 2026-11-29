@@ -74,7 +74,7 @@ describe("App view modes, horizontal scroll, and result inspector", () => {
     try {
       await app.send("SELECT id, payload FROM items WHERE id = 1");
       await app.send(ENTER);
-      await app.waitFor("1 rows");
+      await app.waitFor("1 row");
 
       await app.send(".mode vertical");
       await app.send(ENTER);

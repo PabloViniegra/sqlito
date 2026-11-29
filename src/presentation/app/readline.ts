@@ -156,15 +156,18 @@ export function readlineReducer(
       const cursor = Math.min(Math.max(0, raw), intent.text.length);
       return { text: intent.text, cursor };
     }
-    case "Paste":
+    case "Paste": {
       if (intent.text === "") return state;
+      // terminals send pasted line breaks as CR; SQLite only ends a -- comment at LF
+      const text = intent.text.replace(/\r\n?/g, "\n");
       return {
         text:
           state.text.slice(0, state.cursor) +
-          intent.text +
+          text +
           state.text.slice(state.cursor),
-        cursor: state.cursor + intent.text.length,
+        cursor: state.cursor + text.length,
       };
+    }
     default: {
       const _exhaustive: never = intent;
       return _exhaustive;

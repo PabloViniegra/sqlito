@@ -1,6 +1,12 @@
 import stringWidth from "string-width";
 import type { Column } from "../../domain/sql/Column.ts";
-import { formatCell, truncateCell } from "./formatCell.ts";
+import {
+  formatBlob,
+  formatCell,
+  sanitizeText,
+  truncateCell,
+  withSafeNames,
+} from "./formatCell.ts";
 import { wrapPrompt } from "./wrapPrompt.ts";
 
 export const INSPECTOR_HORIZONTAL_PADDING = 2;
@@ -51,7 +57,7 @@ export function formatInspectCell(
   }
   if (value instanceof Uint8Array) {
     return {
-      lines: wrapText(`<binary ${value.byteLength} bytes>`, safeWidth),
+      lines: wrapText(formatBlob(value, value.length), safeWidth),
       typeLabel: "blob",
       isJson: false,
     };
@@ -66,7 +72,7 @@ export function formatInspectCell(
       };
     }
     return {
-      lines: wrapText(value, safeWidth),
+      lines: wrapText(sanitizeText(value, true), safeWidth),
       typeLabel: "text",
       isJson: false,
     };
@@ -93,10 +99,11 @@ export function formatInspectCell(
 }
 
 export function formatInspectRow(
-  columns: readonly Column[],
+  rawColumns: readonly Column[],
   row: readonly unknown[],
   width: number,
 ): string[] {
+  const columns = withSafeNames(rawColumns);
   if (columns.length === 0) return [];
   const safeWidth = Math.max(1, width);
   const longestKey = columns.reduce(

@@ -139,6 +139,21 @@ describe("parseSchemaCommand", () => {
     });
   });
 
+  it("accepts a quoted table name with spaces", () => {
+    expect(parseSchemaCommand('.schema "order items"')).toEqual({
+      ok: true,
+      table: "order items",
+    });
+    expect(parseSchemaCommand(".schema 'customers'")).toEqual({
+      ok: true,
+      table: "customers",
+    });
+    expect(parseSchemaCommand(".schema [my table]")).toEqual({
+      ok: true,
+      table: "my table",
+    });
+  });
+
   it("tolerates multiple spaces before the table", () => {
     expect(parseSchemaCommand(".schema   users")).toEqual({
       ok: true,
@@ -294,6 +309,14 @@ describe("parseSetCommand", () => {
       ok: true,
       name: "threshold",
       raw: "100",
+    });
+  });
+
+  it("keeps the internal spacing of a value verbatim", () => {
+    expect(parseSetCommand(".set pad a   b")).toEqual({
+      ok: true,
+      name: "pad",
+      raw: "a   b",
     });
   });
 
@@ -542,11 +565,8 @@ describe("parseThemeCommand", () => {
     });
   });
 
-  it("errors on a missing name", () => {
-    expect(parseThemeCommand(".theme")).toEqual({
-      ok: false,
-      error: "theme: missing name",
-    });
+  it("parses a bare '.theme' as a request for the choices", () => {
+    expect(parseThemeCommand(".theme")).toEqual({ ok: true });
   });
 
   it("errors on too many arguments", () => {

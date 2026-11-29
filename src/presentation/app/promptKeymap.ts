@@ -10,7 +10,9 @@ export function promptKeymapReadlineIntent(
   if (key.ctrl && input === "k") return { type: "KillToEnd" };
   if (key.ctrl && input === "u") return { type: "KillToStart" };
   if (key.ctrl && input === "w") return { type: "KillWord" };
-  if (key.meta && key.leftArrow) return { type: "WordLeft" };
-  if (key.meta && key.rightArrow) return { type: "WordRight" };
+  if (key.meta && (key.leftArrow || input === "b")) return { type: "WordLeft" };
+  if (key.meta && (key.rightArrow || input === "f"))
+    return { type: "WordRight" };
+  if (key.meta && key.return) return { type: "Insert", ch: "\n" };
   return null;
 }

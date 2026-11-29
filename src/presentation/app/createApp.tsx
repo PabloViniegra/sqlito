@@ -19,6 +19,7 @@ type Props = {
   db: Database;
   schema: SchemaRepository;
   dbPath: string;
+  readonly?: boolean;
 };
 
 export type AppComponents = {
@@ -29,7 +30,7 @@ export type AppComponents = {
 };
 
 export function createApp(components: AppComponents) {
-  return function AppView({ db, schema, dbPath }: Props) {
+  return function AppView({ db, schema, dbPath, readonly = false }: Props) {
     const { rows, columns } = useViewportSize();
     const [state, dispatch] = useReducer(appReducer, initialState);
     const deps = useAppDeps({ db, schema, dispatch });
@@ -74,6 +75,7 @@ export function createApp(components: AppComponents) {
             dbPath={dbPath}
             theme={state.theme}
             columns={columns}
+            rows={rows}
           />
         ) : null}
         <Box flexGrow={1} />
@@ -166,7 +168,13 @@ export function createApp(components: AppComponents) {
         ) : null}
         {statusVisible ? (
           <components.StatusBar
-            dbPath={dbPath}
+            dbPath={[
+              state.inTransaction ? "TX" : null,
+              readonly ? "RO" : null,
+              dbPath,
+            ]
+              .filter((part) => part !== null)
+              .join(" · ")}
             theme={state.theme}
             statusMessage={state.statusMessage}
             historyCount={state.history.entries.length}

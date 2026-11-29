@@ -2,6 +2,21 @@ import { describe, expect, it } from "vitest";
 import { promptKeymapReadlineIntent } from "./promptKeymap.ts";
 
 describe("promptKeymapReadlineIntent", () => {
+  it("maps Alt+B and Alt+F to word motions", () => {
+    expect(promptKeymapReadlineIntent("b", { meta: true })).toEqual({
+      type: "WordLeft",
+    });
+    expect(promptKeymapReadlineIntent("f", { meta: true })).toEqual({
+      type: "WordRight",
+    });
+  });
+
+  it("maps Alt+Enter to a literal newline instead of submitting", () => {
+    expect(
+      promptKeymapReadlineIntent("\r", { meta: true, return: true }),
+    ).toEqual({ type: "Insert", ch: "\n" });
+  });
+
   it("maps Ctrl+U to KillToStart", () => {
     expect(promptKeymapReadlineIntent("u", { ctrl: true })).toEqual({
       type: "KillToStart",

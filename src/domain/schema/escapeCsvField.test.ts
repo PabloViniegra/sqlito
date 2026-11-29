@@ -63,8 +63,10 @@ describe("escapeCsvField", () => {
     expect(escapeCsvField("café, 漢字")).toBe('"café, 漢字"');
   });
 
-  it("decodes a blob as UTF-8 whether it is a Buffer or a cloned Uint8Array", () => {
-    expect(escapeCsvField(Buffer.from("a,b"))).toBe('"a,b"');
-    expect(escapeCsvField(new Uint8Array([104, 105]))).toBe("hi");
+  it("writes a blob as a lossless hex literal, Buffer or cloned Uint8Array", () => {
+    expect(escapeCsvField(Buffer.from("a,b"))).toBe("X'612C62'");
+    expect(escapeCsvField(new Uint8Array([0xde, 0xad, 0xbe, 0xef, 0]))).toBe(
+      "X'DEADBEEF00'",
+    );
   });
 });

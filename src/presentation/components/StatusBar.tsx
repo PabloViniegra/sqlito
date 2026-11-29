@@ -3,6 +3,7 @@ import { memo } from "react";
 import type { QueryOutcome } from "../../domain/sql/QueryOutcome.ts";
 import type { Theme } from "../../domain/theme/Theme.ts";
 import type { ViewMode } from "../../domain/view/ViewMode.ts";
+import { clipWrappedText } from "../../shared/utils/clipWrappedText.ts";
 import type { StatusMessage } from "../app/appReducer.ts";
 import {
   layoutStatusBar,
@@ -59,7 +60,18 @@ function StatusBarImpl(props: Props) {
           overflowX="hidden"
         >
           <StatusLine
-            message={statusMessage}
+            message={
+              Number.isFinite(visibleLines)
+                ? {
+                    ...statusMessage,
+                    text: clipWrappedText(
+                      statusMessage.text,
+                      contentWidth,
+                      Math.max(1, visibleLines - 2),
+                    ),
+                  }
+                : statusMessage
+            }
             theme={theme}
             maxWidth={terminalWidth < 4 ? contentWidth : undefined}
           />

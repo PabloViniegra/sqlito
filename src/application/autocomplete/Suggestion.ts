@@ -9,4 +9,5 @@ export type Suggestion = {
 export type AutocompleteContext = {
   precedingToken?: string;
   referencedTable?: string;
+  scopeTables?: readonly string[];
 };

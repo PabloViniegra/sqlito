@@ -50,6 +50,10 @@ export class BetterSqliteDatabase implements Database {
     return false;
   }
 
+  inTransaction(): boolean {
+    return this.engine.inTransaction;
+  }
+
   async close(): Promise<void> {
     this.engine.close();
   }

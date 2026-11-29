@@ -16,6 +16,20 @@ describe("RunExplain", () => {
     return new RunExplain(new ExecuteQuery(db, bind));
   };
 
+  it.each([
+    "EXPLAIN SELECT * FROM t",
+    "explain query plan SELECT 1",
+    "PRAGMA table_info(t)",
+  ])(
+    "says %s has no plan to show instead of failing on nested EXPLAIN",
+    async (sql) => {
+      expect(await setup().explainLast(sql)).toEqual({
+        kind: "error",
+        message: ".explain plans the last SELECT; the last query was not one",
+      });
+    },
+  );
+
   it("errors when there is no previous query", async () => {
     const explain = setup();
     expect(await explain.explainLast("")).toEqual({

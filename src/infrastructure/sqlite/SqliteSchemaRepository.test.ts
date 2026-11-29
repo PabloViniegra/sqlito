@@ -19,6 +19,46 @@ async function loadedRepo(
   return repo;
 }
 
+describe("SqliteSchemaRepository refresh", () => {
+  it("only checks the schema version when nothing changed", async () => {
+    const db = makeUsersDb();
+    const repo = await loadedRepo(db);
+    const execute = vi.spyOn(db, "execute");
+
+    await repo.refresh();
+
+    expect(execute.mock.calls.map(([sql]) => sql)).toEqual([
+      "PRAGMA schema_version",
+    ]);
+  });
+
+  it("picks up a table created by another connection", async () => {
+    const { mkdtempSync, rmSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const dir = mkdtempSync(join(tmpdir(), "sqlito-schema-"));
+    const file = join(dir, "shared.db");
+    const mine = new BetterSqliteDatabase(file);
+    const theirs = new BetterSqliteDatabase(file);
+    try {
+      mine.exec("CREATE TABLE a (x)");
+      const repo = await loadedRepo(mine);
+
+      theirs.exec("CREATE TABLE external_one (y)");
+      await repo.refresh();
+
+      expect(repo.listTables().map((t) => t.name)).toEqual([
+        "a",
+        "external_one",
+      ]);
+    } finally {
+      await mine.close();
+      await theirs.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
 describe("SqliteSchemaRepository", () => {
   describe("listTables", () => {
     it("is empty until the first refresh", () => {

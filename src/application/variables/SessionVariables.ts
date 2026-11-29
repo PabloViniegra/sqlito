@@ -7,7 +7,7 @@ export class InvalidVariableName extends Error {
   }
 }
 
-export type VariableValue = string | number | boolean | null;
+export type VariableValue = string | number | bigint | null;
 
 type Entry = { raw: string; value: VariableValue };
 
@@ -34,10 +34,17 @@ export class SessionVariables {
   }
 }
 
+const INTEGER = /^[+-]?(0|[1-9]\d*)$/;
+const DECIMAL = /^[+-]?(0|[1-9]\d*)?(\.\d+)?([eE][+-]?\d+)?$/;
+
 function detectValue(raw: string): VariableValue {
-  if (raw === "true") return true;
-  if (raw === "false") return false;
+  if (raw === "true") return 1n;
+  if (raw === "false") return 0n;
   if (raw === "null") return null;
-  if (raw !== "" && !Number.isNaN(Number(raw))) return Number(raw);
+  const quoted = raw.match(/^'(.*)'$|^"(.*)"$/s);
+  if (quoted !== null) return quoted[1] ?? quoted[2] ?? "";
+  // bigint binds as INTEGER; a JS number would bind as REAL
+  if (INTEGER.test(raw)) return BigInt(raw);
+  if (/\d/.test(raw) && DECIMAL.test(raw)) return Number(raw);
   return raw;
 }

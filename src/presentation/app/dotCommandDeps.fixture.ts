@@ -33,6 +33,7 @@ export function makeDotCommandDeps(
     favorites: [],
     switchTheme: stub<DotCommandDeps["switchTheme"]>({ switch: vi.fn() }),
     viewMode: "table",
+    themeName: "default",
     expandedRowsOutcome: null,
     ...overrides,
   };

@@ -2,7 +2,12 @@ import { readFile } from "node:fs/promises";
 import { z } from "zod";
 import type { Favorite } from "../../domain/favorites/Favorite.ts";
 import type { FavoritesRepository } from "../../domain/favorites/FavoritesRepository.ts";
-import { atomicWrite, isEnoent } from "./atomicWrite.ts";
+import {
+  atomicWrite,
+  errorCode,
+  isEnoent,
+  warnOnStderr,
+} from "./atomicWrite.ts";
 
 const FavoriteSchema = z.object({
   name: z.string(),
@@ -15,8 +20,12 @@ export class XdgFavoritesRepository implements FavoritesRepository {
   private store: Map<string, Favorite> = new Map();
   private loaded = false;
 
-  constructor(path: string) {
+  private readonly warn: (message: string) => void;
+  private loadError: unknown = undefined;
+
+  constructor(path: string, warn: (message: string) => void = warnOnStderr) {
     this.path = path;
+    this.warn = warn;
   }
 
   async list(): Promise<readonly Favorite[]> {
@@ -31,12 +40,14 @@ export class XdgFavoritesRepository implements FavoritesRepository {
 
   async save(fav: Favorite): Promise<void> {
     await this.load();
+    if (this.loadError !== undefined) throw this.loadError;
     this.store.set(fav.name, fav);
     await this.flush();
   }
 
   async remove(name: string): Promise<boolean> {
     await this.load();
+    if (this.loadError !== undefined) throw this.loadError;
     const had = this.store.delete(name);
     if (had) await this.flush();
     return had;
@@ -49,8 +60,13 @@ export class XdgFavoritesRepository implements FavoritesRepository {
     try {
       raw = await readFile(this.path, "utf8");
     } catch (err) {
-      if (isEnoent(err)) return;
-      throw err;
+      if (!isEnoent(err)) {
+        this.loadError = err;
+        this.warn(
+          `favorites file at ${this.path} is unreadable; starting with an empty library (${errorCode(err)})`,
+        );
+      }
+      return;
     }
     try {
       const parsed: unknown = JSON.parse(raw);
@@ -63,9 +79,9 @@ export class XdgFavoritesRepository implements FavoritesRepository {
         }
       }
     } catch (err) {
-      console.warn(
+      this.warn(
         // SAFETY: JSON.parse throws SyntaxError whose `.message` we forward into the user-facing diagnostic.
-        `sqlito: favorites file at ${this.path} is corrupt; starting with empty library (${(err as Error).message})`,
+        `favorites file at ${this.path} is corrupt; starting with empty library (${(err as Error).message})`,
       );
     }
   }

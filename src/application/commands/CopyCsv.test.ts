@@ -4,7 +4,12 @@ import { stub } from "../../shared/utils/test-helpers.ts";
 import type { Database } from "../../domain/database/Database.ts";
 import type { Column } from "../../domain/sql/Column.ts";
 import type { QueryOutcome } from "../../domain/sql/QueryOutcome.ts";
-import { CopyCsv, NoTabularOutcome } from "./CopyCsv.ts";
+import {
+  ClipboardTimeout,
+  CopyCsv,
+  CopyTooLarge,
+  NoTabularOutcome,
+} from "./CopyCsv.ts";
 
 const write = vi.fn(async (_text: string): Promise<void> => {});
 
@@ -128,5 +133,41 @@ describe("CopyCsv", () => {
     } finally {
       await db.close();
     }
+  });
+
+  it("refuses, pointing at .export, when the full result is too large for the clipboard", async () => {
+    const db = new BetterSqliteDatabase(":memory:");
+    const copy = new CopyCsv(db, { write });
+    write.mockClear();
+    try {
+      const run = copy.run({
+        kind: "rows",
+        columns: columns(["b"]),
+        rows: [[new Uint8Array(1)]],
+        truncated: true,
+        rerun: {
+          sql: "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c LIMIT 100) SELECT zeroblob(1048576) FROM c",
+          params: {},
+        },
+      });
+
+      await expect(run).rejects.toBeInstanceOf(CopyTooLarge);
+      await expect(run).rejects.toThrow(/\.export/);
+      expect(write).not.toHaveBeenCalled();
+    } finally {
+      await db.close();
+    }
+  });
+
+  it("gives up with ClipboardTimeout when the clipboard never answers", async () => {
+    const hanging = new CopyCsv(
+      stub<Database>({}),
+      { write: () => new Promise<void>(() => {}) },
+      20,
+    );
+
+    await expect(hanging.run(rowsOutcome(["a"], [[1]]))).rejects.toBeInstanceOf(
+      ClipboardTimeout,
+    );
   });
 });

@@ -118,6 +118,12 @@ describe("handleDotCommand", () => {
     await handleDotCommand(".export /tmp/x.csv", deps);
     expect(run).toHaveBeenCalledWith(outcome, "/tmp/x.csv");
     expect(events).toEqual([
+      {
+        status: {
+          text: "Exporting to /tmp/x.csv… (^C to cancel)",
+          kind: "info",
+        },
+      },
       { status: { text: "Exported 1 rows to /tmp/x.csv", kind: "info" } },
     ]);
   });
@@ -212,7 +218,7 @@ describe("handleDotCommand — variables", () => {
   it(".set stores the variable and dispatches setVariable + info", async () => {
     const { deps, events, vars } = makeVarDeps();
     await handleDotCommand(".set threshold 100", deps);
-    expect(vars.entries()).toEqual({ threshold: 100 });
+    expect(vars.entries()).toEqual({ threshold: 100n });
     expect(events).toContainEqual({
       type: "setVariable",
       name: "threshold",
@@ -350,7 +356,7 @@ describe("handleDotCommand — favorites", () => {
     } = {},
   ) {
     const events: unknown[] = [];
-    const save = vi.fn().mockResolvedValue(undefined);
+    const save = vi.fn().mockResolvedValue({ replaced: false });
     const get = vi.fn().mockResolvedValue(over.getResult);
     const forget = vi.fn().mockResolvedValue(over.forgetResult ?? false);
     const deps = makeDotCommandDeps({
@@ -378,6 +384,16 @@ describe("handleDotCommand — favorites", () => {
     expect(events).toContainEqual({
       type: "setStatus",
       status: { text: "saved top", kind: "info" },
+    });
+  });
+
+  it(".save says when it replaced an existing favorite", async () => {
+    const { deps, events, save } = makeFavDeps({ lastSql: "SELECT 2" });
+    save.mockResolvedValue({ replaced: true });
+    await handleDotCommand(".save top", deps);
+    expect(events).toContainEqual({
+      type: "setStatus",
+      status: { text: "replaced top", kind: "info" },
     });
   });
 
@@ -493,6 +509,26 @@ describe("handleDotCommand — theme", () => {
       type: "setStatus",
       status: { text: "theme set to high-contrast", kind: "info" },
     });
+  });
+
+  it(".theme with no name shows the active theme and the choices", async () => {
+    const doSwitch = vi.fn();
+    const { deps, events } = makeThemeDeps(
+      stub<DotCommandDeps["switchTheme"]>({ switch: doSwitch }),
+    );
+
+    await handleDotCommand(".theme", deps);
+
+    expect(doSwitch).not.toHaveBeenCalled();
+    expect(events).toEqual([
+      {
+        type: "setStatus",
+        status: {
+          text: "theme: default (available: default, high-contrast)",
+          kind: "info",
+        },
+      },
+    ]);
   });
 
   it(".theme with an unknown name reports an error and does not dispatch setTheme", async () => {

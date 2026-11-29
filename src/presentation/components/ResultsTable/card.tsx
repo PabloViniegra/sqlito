@@ -1,3 +1,4 @@
+import { plural } from "../../../shared/utils/plural.ts";
 import { Box, Text } from "ink";
 import type { ReactNode } from "react";
 import type { QueryOutcome } from "../../../domain/sql/QueryOutcome.ts";
@@ -41,6 +42,7 @@ export function buildCard(
     case "affected":
       return buildAffectedCard(outcome, keyword, theme);
     case "side-effect":
+    case "transaction":
       return buildSideEffectCard(bodyBudget, theme);
     case "plan":
       return buildPlanCard(outcome, terminalWidth, bodyBudget, theme);
@@ -66,7 +68,9 @@ function buildAffectedCard(
       <Text>
         <Text color={theme.tokens.success}>✓ {keyword} OK · </Text>
         <Text color={theme.tokens.writes} bold>
-          {outcome.changes === 0 ? "0 rows matched" : `${outcome.changes} rows`}
+          {outcome.changes === 0
+            ? "0 rows matched"
+            : plural(outcome.changes, "row")}
         </Text>
         {rowid === "" ? null : (
           <Text color={theme.tokens.success}>{rowid}</Text>

@@ -14,6 +14,8 @@ export type StatementResult =
       truncated: boolean;
       /** statement does not mutate the database */
       readonly: boolean;
+      /** every row a truncated write returned; reads stop at the cap */
+      totalRows?: number;
     }
   | ({ kind: "run" } & RunInfo);
 
@@ -36,6 +38,8 @@ export type Database = {
    * Connection-scoped state (open transactions, temp tables, ATTACH) is lost.
    */
   cancel: () => boolean;
+  /** As of the last settled request; a cancel or crash closes it. */
+  inTransaction: () => boolean;
   close: () => Promise<void>;
 };
 

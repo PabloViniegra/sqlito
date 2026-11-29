@@ -30,10 +30,24 @@ describe("formatInspectCell", () => {
     });
     expect(formatInspectCell(42, 40).typeLabel).toBe("number");
     expect(formatInspectCell(new Uint8Array([1, 2, 3]), 40)).toEqual({
-      lines: ["<binary 3 bytes>"],
+      lines: ["x'010203' (3 B)"],
       typeLabel: "blob",
       isJson: false,
     });
+  });
+
+  it("shows every byte of a blob", () => {
+    const blob = new Uint8Array(Array.from({ length: 12 }, (_, i) => i));
+    expect(formatInspectCell(blob, 80).lines).toEqual([
+      "x'000102030405060708090A0B' (12 B)",
+    ]);
+  });
+
+  it("keeps line breaks but escapes other control characters", () => {
+    expect(formatInspectCell("a\u001b[31m\rb\tc\nd", 40).lines).toEqual([
+      "a\\x1b[31m\\rb\\tc",
+      "d",
+    ]);
   });
 
   it("wraps long text within the given width", () => {
@@ -61,5 +75,18 @@ describe("formatInspectRow", () => {
     for (const line of lines) {
       expect(stringWidth(line)).toBeLessThanOrEqual(40);
     }
+  });
+});
+
+describe("formatInspectRow column names", () => {
+  it("escapes control characters in a column name", () => {
+    const out = formatInspectRow(
+      [{ name: "a\nb\u001b[2J", type: null }],
+      [1],
+      80,
+    ).join("\n");
+
+    expect(out).not.toContain("\u001b");
+    expect(out).toContain("a\\nb\\x1b[2J");
   });
 });

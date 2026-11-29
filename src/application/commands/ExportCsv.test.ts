@@ -214,6 +214,22 @@ describe("ExportCsv", () => {
       expect(written.equals(Buffer.from("a\nnew\n", "utf8"))).toBe(true);
     });
 
+    it("expands a leading ~ to the home directory", async () => {
+      const home = process.env.HOME;
+      process.env.HOME = dir;
+      try {
+        const result = await useCase.run(
+          rowsOutcome(["a"], [[1]]),
+          "~/out.csv",
+        );
+
+        expect(result.path).toBe(join(dir, "out.csv"));
+        expect(await readFile(join(dir, "out.csv"), "utf8")).toBe("a\n1\n");
+      } finally {
+        process.env.HOME = home;
+      }
+    });
+
     it("returns the absolute destination path it wrote to", async () => {
       const dest = join(dir, "result.csv");
 

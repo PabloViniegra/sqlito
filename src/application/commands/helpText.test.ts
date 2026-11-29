@@ -14,7 +14,7 @@ const EXPECTED_HELP_TEXT = [
   "  .favorites         List saved favorites",
   "  .run <name>        Load a favorite's SQL into the prompt",
   "  .forget <name>     Delete a favorite",
-  "  .theme <name>      Switch the active theme (default, high-contrast)",
+  "  .theme [name]      Switch the active theme (default, high-contrast)",
   "  .mode [name]       Switch output mode (table, vertical, json, jsonl, markdown)",
   "  .inspect           Inspect rows and cells of the last result (^O)",
   "  .export <path>     Export the last result to CSV",

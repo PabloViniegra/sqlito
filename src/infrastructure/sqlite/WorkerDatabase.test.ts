@@ -1,3 +1,5 @@
+import { fork } from "node:child_process";
+import { existsSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -7,6 +9,8 @@ import {
   QueryCancelled,
 } from "../../domain/database/Database.ts";
 import { WorkerDatabase } from "./WorkerDatabase.ts";
+
+const WORKER_SOURCE = new URL("./sqliteWorker.ts", import.meta.url).pathname;
 
 // a recursive CTE that keeps native SQLite busy far longer than any test waits
 const ENDLESS_SQL =
@@ -90,6 +94,27 @@ describe("WorkerDatabase", () => {
     }
   });
 
+  it("tracks whether the connection has an open transaction", async () => {
+    expect(db.inTransaction()).toBe(false);
+
+    await db.execute("BEGIN");
+    expect(db.inTransaction()).toBe(true);
+
+    await db.execute("COMMIT");
+    expect(db.inTransaction()).toBe(false);
+  });
+
+  it("drops the transaction flag when a cancel replaces the connection", async () => {
+    await db.execute("BEGIN");
+    const running = db.execute(ENDLESS_SQL);
+    await new Promise((r) => setTimeout(r, 50));
+
+    db.cancel();
+    await expect(running).rejects.toBeInstanceOf(QueryCancelled);
+
+    expect(db.inTransaction()).toBe(false);
+  });
+
   it("reports nothing to cancel when idle", () => {
     expect(db.cancel()).toBe(false);
   });
@@ -108,5 +133,77 @@ describe("WorkerDatabase", () => {
     await db.close();
 
     await expect(db.execute("SELECT 1")).rejects.toThrow("database is closed");
+  });
+
+  it("never creates the file when it must already exist", async () => {
+    const missing = join(dir, "gone.db");
+    const strict = new WorkerDatabase(missing, { fileMustExist: true });
+    try {
+      await expect(strict.execute("SELECT 1")).rejects.toMatchObject({
+        code: "SQLITE_CANTOPEN",
+      });
+      expect(existsSync(missing)).toBe(false);
+    } finally {
+      await strict.close();
+    }
+  });
+
+  it("leaves no temp file behind when an export is cancelled", async () => {
+    const dest = join(dir, "out.csv");
+    const exporting = db.exportCsv(
+      "WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n) SELECT x FROM n",
+      {},
+      dest,
+    );
+    await new Promise((r) => setTimeout(r, 300));
+
+    db.cancel();
+
+    await expect(exporting).rejects.toBeInstanceOf(QueryCancelled);
+    const { readdir } = await import("node:fs/promises");
+    expect((await readdir(dir)).filter((f) => f.endsWith(".tmp"))).toEqual([]);
+  });
+
+  it("terminate rejects work in flight and refuses new requests synchronously", async () => {
+    const running = db.execute(ENDLESS_SQL);
+    await new Promise((r) => setTimeout(r, 50));
+
+    db.terminate();
+
+    await expect(running).rejects.toThrow("database is closed");
+    await expect(db.execute("SELECT 1")).rejects.toThrow("database is closed");
+  });
+});
+
+describe("sqliteWorker", () => {
+  it("exits when the parent IPC channel goes away", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "sqlito-worker-"));
+    const child = fork(WORKER_SOURCE, [join(dir, "t.db"), "false", "false"], {
+      serialization: "advanced",
+      stdio: ["ignore", "ignore", "ignore", "ipc"],
+      execArgv: ["--import", "tsx"],
+    });
+    try {
+      await new Promise<void>((resolve) => {
+        child.once("message", () => resolve());
+        child.send({
+          id: 1,
+          op: "execute",
+          sql: "SELECT 1",
+          params: {},
+          maxRows: 1,
+        });
+      });
+      const exited = new Promise<number | null>((resolve) =>
+        child.once("exit", (code) => resolve(code)),
+      );
+
+      child.disconnect();
+
+      await expect(exited).resolves.toBe(0);
+    } finally {
+      child.kill("SIGKILL");
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 });

@@ -19,6 +19,7 @@ import type { Database } from "../../domain/database/Database.ts";
 import type { SchemaRepository } from "../../domain/schema/SchemaRepository.ts";
 import { XdgFavoritesRepository } from "../../infrastructure/filesystem/XdgFavoritesRepository.ts";
 import { XdgHistoryRepository } from "../../infrastructure/filesystem/XdgHistoryRepository.ts";
+import { systemClipboard } from "../../infrastructure/clipboard/systemClipboard.ts";
 import { XdgThemeRepository } from "../../infrastructure/filesystem/XdgThemeRepository.ts";
 import {
   resolveXdgConfigPath,
@@ -59,6 +60,11 @@ export function useAppDeps({
 }): AppDeps {
   const { exit } = useApp();
 
+  const warn = useCallback(
+    (text: string) =>
+      dispatch({ type: "setStatus", status: { text, kind: "error" } }),
+    [dispatch],
+  );
   const sessionVars = useMemo(() => new SessionVariables(), []);
   const executeQuery = useMemo(
     () => new ExecuteQuery(db, () => sessionVars.entries()),
@@ -69,11 +75,11 @@ export function useAppDeps({
     [executeQuery],
   );
   const exportCsv = useMemo(() => new ExportCsv(db), [db]);
-  const copyCsv = useMemo(() => new CopyCsv(db), [db]);
+  const copyCsv = useMemo(() => new CopyCsv(db, systemClipboard), [db]);
   const schemaPrettyPrint = useMemo(() => new SchemaPrettyPrint(db), [db]);
   const historyRepo = useMemo(
-    () => new XdgHistoryRepository(resolveXdgHistoryPath()),
-    [],
+    () => new XdgHistoryRepository(resolveXdgHistoryPath(), warn),
+    [warn],
   );
   const loadHistory = useMemo(
     () => new LoadHistory(historyRepo),
@@ -88,8 +94,8 @@ export function useAppDeps({
     [schema],
   );
   const favoritesRepo = useMemo(
-    () => new XdgFavoritesRepository(resolveXdgFavoritesPath()),
-    [],
+    () => new XdgFavoritesRepository(resolveXdgFavoritesPath(), warn),
+    [warn],
   );
   const saveFavorite = useMemo(
     () => new SaveFavorite(favoritesRepo),
@@ -108,8 +114,8 @@ export function useAppDeps({
     [favoritesRepo],
   );
   const themeRepo = useMemo(
-    () => new XdgThemeRepository(resolveXdgConfigPath()),
-    [],
+    () => new XdgThemeRepository(resolveXdgConfigPath(), warn),
+    [warn],
   );
   const loadTheme = useMemo(() => new LoadTheme(themeRepo), [themeRepo]);
   const switchTheme = useMemo(() => new SwitchTheme(themeRepo), [themeRepo]);
@@ -127,7 +133,9 @@ export function useAppDeps({
   useEffect(() => {
     let cancelled = false;
     void loadHistory.load().then((entries) => {
-      if (!cancelled) dispatch({ type: "loadHistory", entries });
+      // LoadHistory yields newest-first; the reducer keeps entries chronological
+      if (!cancelled)
+        dispatch({ type: "loadHistory", entries: [...entries].reverse() });
     });
     return () => {
       cancelled = true;

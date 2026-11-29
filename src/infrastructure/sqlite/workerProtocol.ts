@@ -18,6 +18,7 @@ export type WorkerRequest =
       sql: string;
       params: BindParams;
       dest: string;
+      tmp: string;
     }
   | { id: number; op: "close" };
 
@@ -30,5 +31,5 @@ export type WorkerResults = {
 export type WorkerResult = WorkerResults[keyof WorkerResults];
 
 export type WorkerResponse =
-  | { id: number; ok: true; value: WorkerResult }
-  | { id: number; ok: false; error: SerializedError };
+  | { id: number; ok: true; value: WorkerResult; inTransaction: boolean }
+  | { id: number; ok: false; error: SerializedError; inTransaction: boolean };

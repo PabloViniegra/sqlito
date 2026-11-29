@@ -52,7 +52,23 @@ describe("formatRowsForMode", () => {
       "jsonl",
       80,
     );
-    expect(res.lines).toEqual(['{"big":"42","bin":"<binary>"}']);
+    expect(res.lines).toEqual(['{"big":42,"bin":{"$blob":"0102"}}']);
+  });
+
+  it("keeps huge integers and infinities as JSON numbers", () => {
+    const res = formatRowsForMode(
+      [
+        { name: "big", type: null },
+        { name: "inf", type: null },
+        { name: "neg", type: null },
+      ],
+      [[9223372036854775807n, Infinity, -Infinity]],
+      "jsonl",
+      80,
+    );
+    expect(res.lines).toEqual([
+      '{"big":9223372036854775807,"inf":1e999,"neg":-1e999}',
+    ]);
   });
 
   it("disambiguates duplicate column names in json and jsonl modes", () => {
@@ -84,4 +100,18 @@ describe("formatRowsForMode", () => {
       expect(stringWidth(line)).toBeLessThanOrEqual(40);
     }
   });
+});
+
+describe("formatRowsForMode column names", () => {
+  const unsafe: Column[] = [{ name: "a\nb\u001b[2J", type: null }];
+
+  it.each(["vertical", "markdown"] as const)(
+    "escapes control characters in %s mode",
+    (mode) => {
+      const out = formatRowsForMode(unsafe, [[1]], mode, 80).lines.join("\n");
+
+      expect(out).not.toContain("\u001b");
+      expect(out).toContain("a\\nb\\x1b[2J");
+    },
+  );
 });

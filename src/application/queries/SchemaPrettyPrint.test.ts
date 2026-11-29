@@ -29,6 +29,22 @@ describe("SchemaPrettyPrint", () => {
       const pp = setup();
       expect(await pp.tables()).toBe("No tables");
     });
+
+    it("marks views so they are not mistaken for tables", async () => {
+      const pp = setup();
+      db.exec(
+        "CREATE TABLE users (id); CREATE VIEW v_users AS SELECT * FROM users",
+      );
+      expect(await pp.tables()).toBe("users\nv_users (view)");
+    });
+
+    it("lists tables of attached databases with their schema prefix", async () => {
+      const pp = setup();
+      db.exec(
+        "CREATE TABLE users (id); ATTACH ':memory:' AS aux; CREATE TABLE aux.logs (id)",
+      );
+      expect(await pp.tables()).toBe("users\naux.logs");
+    });
   });
 
   describe("indexes", () => {
@@ -74,6 +90,13 @@ describe("SchemaPrettyPrint", () => {
           "CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT);\n\n" +
           "CREATE INDEX idx_users_name ON users(name);",
       });
+    });
+
+    it("finds the table regardless of case", async () => {
+      const pp = setup();
+      seed();
+      expect(await pp.schema("USERS")).toEqual(await pp.schema("users"));
+      expect((await pp.schema("USERS")).ok).toBe(true);
     });
 
     it("prints just the CREATE statement when there are no indexes", async () => {

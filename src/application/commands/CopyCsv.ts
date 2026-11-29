@@ -1,4 +1,3 @@
-import type clipboard from "clipboardy";
 import type { Database } from "../../domain/database/Database.ts";
 import { NoTabularOutcome, renderCsv } from "../../domain/schema/renderCsv.ts";
 import type { QueryOutcome } from "../../domain/sql/QueryOutcome.ts";
@@ -6,20 +5,37 @@ import type { QueryOutcome } from "../../domain/sql/QueryOutcome.ts";
 export { NoTabularOutcome };
 
 export type CopyCsvResult = { rowsWritten: number };
-type ClipboardWriter = Pick<typeof clipboard, "write">;
+export type ClipboardWriter = { write: (text: string) => Promise<void> };
 
-// importing clipboardy costs ~90 ms of cold start and only .copy needs it
-const lazyClipboard: ClipboardWriter = {
-  write: async (text) => (await import("clipboardy")).default.write(text),
-};
+export class ClipboardTimeout extends Error {
+  constructor(ms: number) {
+    super(`clipboard did not respond within ${ms / 1000}s`);
+    this.name = "ClipboardTimeout";
+  }
+}
+
+export class CopyTooLarge extends Error {
+  constructor() {
+    super("result too large for the clipboard; use .export <file> instead");
+    this.name = "CopyTooLarge";
+  }
+}
+
+const CLIPBOARD_TIMEOUT_MS = 5000;
 
 export class CopyCsv {
   private readonly db: Database;
   private readonly clipboardWriter: ClipboardWriter;
+  private readonly timeoutMs: number;
 
-  constructor(db: Database, clipboardWriter: ClipboardWriter = lazyClipboard) {
+  constructor(
+    db: Database,
+    clipboardWriter: ClipboardWriter,
+    timeoutMs = CLIPBOARD_TIMEOUT_MS,
+  ) {
     this.db = db;
     this.clipboardWriter = clipboardWriter;
+    this.timeoutMs = timeoutMs;
   }
 
   async run(outcome: QueryOutcome): Promise<CopyCsvResult> {
@@ -30,13 +46,28 @@ export class CopyCsv {
         outcome.rerun.sql,
         outcome.rerun.params,
       );
+      if (full.kind === "rows" && full.truncated === true) {
+        throw new CopyTooLarge();
+      }
       if (full.kind === "rows") ({ columns, rows } = full);
     }
     const csv = renderCsv(
       columns.map((c) => c.name),
       rows,
     );
-    await this.clipboardWriter.write(csv);
+    await withTimeout(this.clipboardWriter.write(csv), this.timeoutMs);
     return { rowsWritten: rows.length };
+  }
+}
+
+async function withTimeout(work: Promise<void>, ms: number): Promise<void> {
+  let timer: NodeJS.Timeout | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new ClipboardTimeout(ms)), ms);
+  });
+  try {
+    await Promise.race([work, timeout]);
+  } finally {
+    clearTimeout(timer);
   }
 }

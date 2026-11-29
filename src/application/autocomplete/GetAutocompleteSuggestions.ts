@@ -15,21 +15,18 @@ export class GetAutocompleteSuggestions {
 
   suggest(prefix: string, context: AutocompleteContext): Suggestion[] {
     if (context.referencedTable !== undefined) {
-      const table = this.schema.describe(context.referencedTable);
+      const table = this.find(context.referencedTable);
       if (table !== undefined) {
-        return this.columnSuggestions(prefix, table);
+        return rank(columnsOf([table], toHaystack(prefix)), toHaystack(prefix));
       }
     }
 
-    const trimmed = prefix.trim();
-    const haystack = trimmed.toLowerCase();
-
+    const haystack = toHaystack(prefix);
     const keywordMatches = SQL_KEYWORDS.filter((kw) =>
       matches(haystack, kw.toLowerCase()),
     ).map<Suggestion>((label) => ({ label, kind: "keyword" }));
-
-    const tableMatches = this.schema
-      .listTables()
+    const tables = this.schema.listTables();
+    const tableMatches = tables
       .filter((t) => matches(haystack, t.name.toLowerCase()))
       .map<Suggestion>((t) => ({
         label: t.name,
@@ -37,27 +34,63 @@ export class GetAutocompleteSuggestions {
         detail: t.kind,
       }));
 
-    const combined = [...keywordMatches, ...tableMatches];
-    if (haystack === "") return combined.slice(0, 10);
-    return rank(combined, haystack).slice(0, 10);
+    if (context.precedingToken !== undefined) {
+      const ordered = [...rank(tableMatches, haystack), ...keywordMatches];
+      return haystack === "" ? ordered.slice(0, EMPTY_PREFIX_LIMIT) : ordered;
+    }
+    if (haystack === "") {
+      return [...keywordMatches, ...tableMatches].slice(0, EMPTY_PREFIX_LIMIT);
+    }
+
+    const scope = (context.scopeTables ?? [])
+      .map((name) => this.find(name))
+      .filter((t): t is Table => t !== undefined);
+    if (scope.length > 0) {
+      return [
+        ...rank(columnsOf(scope, haystack), haystack),
+        ...rank([...keywordMatches, ...tableMatches], haystack),
+      ];
+    }
+    return rank(
+      [...keywordMatches, ...tableMatches, ...columnsOf(tables, haystack)],
+      haystack,
+    );
   }
 
-  private columnSuggestions(prefix: string, table: Table): Suggestion[] {
-    const trimmed = prefix.trim();
-    const haystack = trimmed.toLowerCase();
-    const matched = table.columns.filter((c) =>
-      matches(haystack, c.name.toLowerCase()),
-    );
-    const ranked = rank(
-      matched.map<Suggestion>((c) => ({
+  private find(name: string): Table | undefined {
+    const exact = this.schema.describe(name);
+    if (exact !== undefined) return exact;
+    const lower = name.toLowerCase();
+    return this.schema.listTables().find((t) => t.name.toLowerCase() === lower);
+  }
+}
+
+const EMPTY_PREFIX_LIMIT = 10;
+
+function toHaystack(prefix: string): string {
+  return prefix
+    .trim()
+    .replace(/^["`[]/, "")
+    .toLowerCase();
+}
+
+function columnsOf(tables: readonly Table[], haystack: string): Suggestion[] {
+  const seen = new Set<string>();
+  const out: Suggestion[] = [];
+  for (const table of tables) {
+    for (const c of table.columns) {
+      if (seen.has(c.name) || !matches(haystack, c.name.toLowerCase())) {
+        continue;
+      }
+      seen.add(c.name);
+      out.push({
         label: c.name,
         kind: "column",
         detail: c.type === null ? undefined : c.type,
-      })),
-      haystack,
-    );
-    return ranked.slice(0, 10);
+      });
+    }
   }
+  return out;
 }
 
 function matches(haystack: string, candidate: string): boolean {

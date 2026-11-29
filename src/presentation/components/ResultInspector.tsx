@@ -51,10 +51,11 @@ function ResultInspectorImpl({
       ? formatInspectRow(outcome.columns, row, innerWidth)
       : cell.lines;
 
+  const rowPosition = `row ${rowIndex + 1}/${rowCount}${outcome.truncated === true ? "+" : ""}`;
   const headerMeta =
     inspector.scope === "row"
-      ? `row ${rowIndex + 1}/${rowCount} · full row`
-      : `row ${rowIndex + 1}/${rowCount} · ${colName} (${colIndex + 1}/${colCount}) · ${cell.typeLabel}`;
+      ? `${rowPosition} · full row`
+      : `${rowPosition} · ${colName} (${colIndex + 1}/${colCount}) · ${cell.typeLabel}`;
 
   if (visibleLines < CHROME_LINES + 1) {
     return (

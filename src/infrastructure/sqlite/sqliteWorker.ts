@@ -9,11 +9,12 @@ import type {
 // WorkerDatabase forks this module with the database path and readonly flag.
 const path = process.argv[2] ?? "";
 const readonly = process.argv[3] === "true";
+const fileMustExist = process.argv[4] === "true";
 
 let engine: SqliteEngine | undefined;
 let openError: SerializedError | undefined;
 try {
-  engine = new SqliteEngine(path, { readonly });
+  engine = new SqliteEngine(path, { readonly, fileMustExist });
 } catch (err) {
   openError = serializeError(err);
 }
@@ -28,6 +29,7 @@ function handle(engine: SqliteEngine, request: WorkerRequest): WorkerResult {
           request.sql,
           request.params,
           request.dest,
+          request.tmp,
         ),
       };
     case "close":
@@ -43,12 +45,24 @@ process.on("message", (request: WorkerRequest) => {
       id: request.id,
       ok: false,
       error: openError ?? { message: "database is not open" },
+      inTransaction: false,
     };
   } else {
     try {
-      response = { id: request.id, ok: true, value: handle(engine, request) };
+      const value = handle(engine, request);
+      response = {
+        id: request.id,
+        ok: true,
+        value,
+        inTransaction: engine.inTransaction,
+      };
     } catch (err) {
-      response = { id: request.id, ok: false, error: serializeError(err) };
+      response = {
+        id: request.id,
+        ok: false,
+        error: serializeError(err),
+        inTransaction: engine.inTransaction,
+      };
     }
   }
   process.send?.(response);

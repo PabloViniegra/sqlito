@@ -5,6 +5,7 @@ import {
   QueryCancelled,
   type Database,
 } from "../../domain/database/Database.ts";
+import { SessionVariables } from "../variables/SessionVariables.ts";
 import { ExecuteQuery, MAX_RESULT_ROWS } from "./ExecuteQuery.ts";
 
 describe("ExecuteQuery", () => {
@@ -18,6 +19,103 @@ describe("ExecuteQuery", () => {
     useCase = new ExecuteQuery(db);
     return useCase;
   };
+
+  it.each(["BEGIN", "/* tx */ commit", "SAVEPOINT a", "ROLLBACK", "END"])(
+    "reports %s as transaction control rather than a write",
+    async (sql) => {
+      const exec = setup();
+      if (!sql.startsWith("BEGIN")) db.exec("BEGIN");
+
+      await expect(exec.execute(sql)).resolves.toEqual({
+        kind: "transaction",
+      });
+    },
+  );
+
+  it.each(["SELECT ?", "SELECT ?1"])(
+    "points %s at named variables, which are the only kind .set can bind",
+    async (sql) => {
+      const outcome = await setup().execute(sql);
+
+      expect(outcome).toMatchObject({
+        kind: "error",
+        message: expect.stringMatching(
+          /positional parameters .* not supported; use :name with \.set name <value>/,
+        ),
+      });
+    },
+  );
+
+  it("counts every row a RETURNING statement wrote, beyond the row cap", async () => {
+    const exec = setup();
+    db.exec("CREATE TABLE t (n)");
+
+    const outcome = await exec.execute(
+      `WITH RECURSIVE s(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM s WHERE x < ${MAX_RESULT_ROWS + 500})
+       INSERT INTO t SELECT x FROM s RETURNING n`,
+    );
+
+    expect(outcome).toMatchObject({
+      kind: "rows",
+      writes: true,
+      truncated: true,
+      totalRows: MAX_RESULT_ROWS + 500,
+    });
+    expect(await allRows(db, "SELECT count(*) FROM t")).toEqual([
+      [MAX_RESULT_ROWS + 500],
+    ]);
+  });
+
+  it("explains input that holds only comments", async () => {
+    const outcome = await setup().execute("-- just a note\n/* and this */");
+
+    expect(outcome).toEqual({
+      kind: "error",
+      message: "nothing to run: the input is only comments",
+    });
+  });
+
+  it("explains that a run takes one statement at a time", async () => {
+    const outcome = await setup().execute("SELECT 1; SELECT 2");
+
+    expect(outcome).toMatchObject({
+      kind: "error",
+      message: expect.stringMatching(/one statement at a time/),
+    });
+  });
+
+  it("marks a cancelled statement so it is not shown as an ordinary failure", async () => {
+    const cancelled: Database = {
+      execute: () => Promise.reject(new QueryCancelled()),
+      exportCsv: () => Promise.reject(new QueryCancelled()),
+      cancel: () => true,
+      inTransaction: () => false,
+      close: async () => {},
+    };
+
+    const outcome = await new ExecuteQuery(cancelled).execute("SELECT 1");
+
+    expect(outcome).toMatchObject({ kind: "error", cancelled: true });
+  });
+
+  it.each([
+    ["42", "integer", 42],
+    ["9007199254740993", "integer", 9007199254740993n],
+    ["1.5", "real", 1.5],
+    ["true", "integer", 1],
+    ["007", "text", "007"],
+    ["'quoted text'", "text", "quoted text"],
+    ["Infinity", "text", "Infinity"],
+  ])("binds .set %s as SQLite %s", async (raw, type, value) => {
+    db = new BetterSqliteDatabase(":memory:");
+    const vars = new SessionVariables();
+    vars.set("v", raw);
+    const exec = new ExecuteQuery(db, () => vars.entries());
+
+    const outcome = await exec.execute("SELECT typeof(:v), :v");
+
+    expect(outcome).toMatchObject({ kind: "rows", rows: [[type, value]] });
+  });
 
   it("executes SELECT and returns rows", async () => {
     const exec = setup();
@@ -414,6 +512,20 @@ describe("ExecuteQuery result bounds", () => {
     });
   });
 
+  it("stops loading huge rows long before MAX_RESULT_ROWS and flags the result", async () => {
+    db = new BetterSqliteDatabase(":memory:");
+    const exec = new ExecuteQuery(db);
+
+    const outcome = await exec.execute(
+      "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c LIMIT 200) SELECT zeroblob(1048576) FROM c",
+    );
+
+    if (outcome.kind !== "rows") throw new Error("expected rows");
+    expect(outcome.rows.length).toBeGreaterThan(0);
+    expect(outcome.rows.length).toBeLessThan(200);
+    expect(outcome.truncated).toBe(true);
+  });
+
   it("does not flag a result that fits exactly", async () => {
     db = new BetterSqliteDatabase(":memory:");
     const exec = new ExecuteQuery(db);
@@ -454,6 +566,7 @@ describe("ExecuteQuery result bounds", () => {
       execute: () => Promise.reject(new QueryCancelled()),
       exportCsv: () => Promise.reject(new QueryCancelled()),
       cancel: () => true,
+      inTransaction: () => false,
       close: async () => {},
     };
 
@@ -461,6 +574,7 @@ describe("ExecuteQuery result bounds", () => {
 
     expect(outcome).toEqual({
       kind: "error",
+      cancelled: true,
       message:
         "query cancelled; connection reset, any open transaction was rolled back",
     });

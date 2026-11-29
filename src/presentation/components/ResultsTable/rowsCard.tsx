@@ -59,6 +59,7 @@ export function buildRowsCard(
         selectedCell,
         table?.visibleStart ?? 0,
         table?.rowCells ?? [],
+        table?.rowNulls ?? [],
       ),
       footer:
         okFooter === null
@@ -90,11 +91,12 @@ export function buildRowsCard(
       selectedCell,
       table?.visibleStart ?? 0,
       table?.rowCells ?? [],
+      table?.rowNulls ?? [],
     ),
     footer: {
       text:
         (hiddenRows > 0
-          ? `… +${hiddenRows} more rows (${outcome.rows.length} total)`
+          ? `… +${hiddenRows} more rows (${outcome.rows.length} ${outcome.truncated === true ? "loaded" : "total"})`
           : `${outcome.rows.length} rows`) + capped,
       color: theme.tokens.dim,
     },
@@ -108,6 +110,7 @@ function renderTableLines(
   selectedCell: SelectedCell | null,
   visibleColStart: number,
   rowCells: readonly (readonly string[])[],
+  rowNulls: readonly (readonly boolean[])[],
 ): ReactNode {
   const last = lines.length - 1;
   return keyedLines(lines).map(({ line, key }, i) => {
@@ -140,6 +143,29 @@ function renderTableLines(
       return (
         <Text key={key} color={theme.tokens.primary} bold>
           {line}
+        </Text>
+      );
+    }
+
+    const cells = rowCells[dataRowIndex];
+    const nulls = rowNulls[dataRowIndex];
+    if (cells !== undefined && nulls?.includes(true) === true) {
+      return (
+        <Text key={key} color={theme.tokens.dim}>
+          {"|"}
+          {cells.map((cell, c) => (
+            // oxlint-disable-next-line react/no-array-index-key
+            <Text key={c}>
+              {nulls[c] === true ? (
+                <Text color={theme.tokens.muted} italic>
+                  {cell}
+                </Text>
+              ) : (
+                cell
+              )}
+              {"|"}
+            </Text>
+          ))}
         </Text>
       );
     }

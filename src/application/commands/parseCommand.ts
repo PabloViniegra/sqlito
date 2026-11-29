@@ -1,3 +1,5 @@
+import { CLOSING_QUOTE } from "../../domain/sql/stripSqlComments.ts";
+
 export type ParseResult =
   { ok: true; path: string } | { ok: false; error: string };
 
@@ -25,7 +27,7 @@ export type DotCommand =
   | { kind: "favorites" }
   | { kind: "run"; name: string }
   | { kind: "forget"; name: string }
-  | { kind: "theme"; name: string }
+  | { kind: "theme"; name?: string }
   | { kind: "mode"; name?: string }
   | { kind: "inspect" }
   | { kind: "copy" };
@@ -36,6 +38,7 @@ export type DotCommandResult =
 type Args = readonly string[];
 type Validator = (
   args: Args,
+  rest: string,
 ) => { ok: true; command: DotCommand } | { ok: false; error: string };
 
 const validators = new Map<string, Validator>(
@@ -53,16 +56,12 @@ const validators = new Map<string, Validator>(
         return { ok: false, error: "tables: too many arguments" };
       return { ok: true, command: { kind: "tables" } };
     },
-    schema(args) {
-      if (args.length > 1)
+    schema(_args, rest) {
+      if (rest === "") return { ok: true, command: { kind: "schema" } };
+      const table = unquoteName(rest);
+      if (table === null)
         return { ok: false, error: "schema: too many arguments" };
-      return {
-        ok: true,
-        command:
-          args[0] === undefined
-            ? { kind: "schema" }
-            : { kind: "schema", table: args[0] },
-      };
+      return { ok: true, command: { kind: "schema", table } };
     },
     indexes(args) {
       if (args.length > 0)
@@ -79,13 +78,11 @@ const validators = new Map<string, Validator>(
         return { ok: false, error: "quit: too many arguments" };
       return { ok: true, command: { kind: "quit" } };
     },
-    set(args) {
+    set(args, rest) {
       if (args.length < 1) return { ok: false, error: "set: missing name" };
       if (args.length < 2) return { ok: false, error: "set: missing value" };
-      return {
-        ok: true,
-        command: { kind: "set", name: args[0]!, raw: args.slice(1).join(" ") },
-      };
+      const raw = rest.replace(/^\S+\s+/, "");
+      return { ok: true, command: { kind: "set", name: args[0]!, raw } };
     },
     unset(args) {
       if (args.length < 1) return { ok: false, error: "unset: missing name" };
@@ -127,10 +124,15 @@ const validators = new Map<string, Validator>(
       return { ok: true, command: { kind: "forget", name: args[0]! } };
     },
     theme(args) {
-      if (args.length < 1) return { ok: false, error: "theme: missing name" };
       if (args.length > 1)
         return { ok: false, error: "theme: too many arguments" };
-      return { ok: true, command: { kind: "theme", name: args[0]! } };
+      return {
+        ok: true,
+        command:
+          args[0] === undefined
+            ? { kind: "theme" }
+            : { kind: "theme", name: args[0] },
+      };
     },
     mode(args) {
       if (args.length > 1)
@@ -158,11 +160,14 @@ const validators = new Map<string, Validator>(
 
 const ALIASES = new Map<string, string>([["exit", "quit"]]);
 
-function tokenize(line: string): { name: string; args: Args } | null {
+function tokenize(
+  line: string,
+): { name: string; args: Args; rest: string } | null {
   const trimmed = line.trim();
   if (!trimmed.startsWith(".")) return null;
   const tokens = trimmed.split(/\s+/);
-  return { name: tokens[0]?.slice(1) ?? "", args: tokens.slice(1) };
+  const rest = trimmed.replace(/^\S+\s*/, "");
+  return { name: tokens[0]?.slice(1) ?? "", args: tokens.slice(1), rest };
 }
 
 type UnknownResult = { ok: false; error: string };
@@ -187,7 +192,7 @@ function runValidator(
   const resolvedName = alias ?? tok.name;
   const validator = validators.get(resolvedName);
   if (validator === undefined) return unknown(line);
-  return validator(tok.args);
+  return validator(tok.args, tok.rest);
 }
 
 export function parseDotCommand(line: string): DotCommandResult {
@@ -196,7 +201,7 @@ export function parseDotCommand(line: string): DotCommandResult {
   const resolvedName = ALIASES.get(tok.name) ?? tok.name;
   const validator = validators.get(resolvedName);
   if (validator === undefined) return unknown(line);
-  return validator(tok.args);
+  return validator(tok.args, tok.rest);
 }
 
 export function parseExportCommand(line: string): ParseResult {
@@ -276,11 +281,13 @@ export function parseForgetCommand(line: string): NamedResult {
   return { ok: true, name: r.command.name };
 }
 
-export function parseThemeCommand(line: string): NamedResult {
+export function parseThemeCommand(line: string): OptionalNameResult {
   const r = runValidator(line, ["theme"]);
   if (!r.ok) return r;
   if (r.command.kind !== "theme") return unknown(line);
-  return { ok: true, name: r.command.name };
+  return r.command.name === undefined
+    ? { ok: true }
+    : { ok: true, name: r.command.name };
 }
 
 export function parseSetCommand(line: string): SetResult {
@@ -309,4 +316,12 @@ export function parseModeCommand(line: string): OptionalNameResult {
 export function parseInspectCommand(line: string): NoArgResult {
   const r = runValidator(line, ["inspect"]);
   return r.ok && r.command.kind === "inspect" ? { ok: true } : r;
+}
+
+function unquoteName(raw: string): string | null {
+  const close = CLOSING_QUOTE[raw[0] ?? ""];
+  if (close !== undefined && raw.length >= 2 && raw.endsWith(close)) {
+    return raw.slice(1, -1);
+  }
+  return /\s/.test(raw) ? null : raw;
 }

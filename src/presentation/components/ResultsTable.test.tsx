@@ -20,6 +20,87 @@ async function capture(
   return plain(await captureRaw(node, options));
 }
 
+describe("ResultsTable header metadata", () => {
+  const header = async (outcome: QueryOutcome, sql = "SELECT 1") =>
+    (
+      await capture(
+        <ResultsTable
+          outcome={outcome}
+          sql={sql}
+          theme={DEFAULT_THEME}
+          columns={100}
+          variant="compact"
+        />,
+      )
+    ).split("\n")[0] ?? "";
+
+  it("uses the singular for one row", async () => {
+    expect(
+      await header({
+        kind: "rows",
+        columns: [{ name: "a", type: null }],
+        rows: [[1]],
+      }),
+    ).toContain("1 row ·");
+    expect(
+      await header(
+        { kind: "affected", changes: 1, lastInsertRowid: 0 },
+        "UPDATE t SET a = 1",
+      ),
+    ).toContain("1 row affected");
+  });
+
+  it("marks a capped read and counts a capped write in full", async () => {
+    const rows = Array.from({ length: 3 }, (_, i) => [i]);
+    const columns = [{ name: "n", type: null }];
+
+    expect(
+      await header({ kind: "rows", columns, rows, truncated: true }),
+    ).toContain("3+ rows ·");
+    expect(
+      await header(
+        {
+          kind: "rows",
+          columns,
+          rows,
+          truncated: true,
+          writes: true,
+          totalRows: 9,
+        },
+        "INSERT INTO t SELECT 1 RETURNING n",
+      ),
+    ).toContain("3 of 9 rows ·");
+  });
+
+  it("tags transaction control as TX", async () => {
+    const line = await header({ kind: "transaction" }, "BEGIN");
+
+    expect(line).toMatch(/TX BEGIN · transaction/);
+  });
+
+  it("labels failures as failed and only cancellations as cancelled", async () => {
+    expect(
+      await header({ kind: "error", code: "SQLITE_ERROR", message: "boom" }),
+    ).toContain("failed");
+    expect(
+      await header({
+        kind: "error",
+        cancelled: true,
+        message: "query cancelled",
+      }),
+    ).toContain("cancelled");
+  });
+
+  it("names the first keyword after leading comments", async () => {
+    const line = await header(
+      { kind: "affected", changes: 2, lastInsertRowid: 0 },
+      "-- tidy up\nDELETE FROM t",
+    );
+
+    expect(line).toMatch(/WRITE DELETE ·/);
+  });
+});
+
 describe("ResultsTable", () => {
   it("prepends READ to rows headers", async () => {
     const outcome: QueryOutcome = {
@@ -37,7 +118,7 @@ describe("ResultsTable", () => {
       />,
     );
 
-    expect(frame).toContain("READ SELECT · 1 rows · SELECT 1");
+    expect(frame).toContain("READ SELECT · 1 row · SELECT 1");
   });
 
   it("reports hidden columns in the header when they cannot fit", async () => {
@@ -135,7 +216,7 @@ describe("ResultsTable", () => {
 
     expect(planFrame).toContain("PLAN · 1 node");
     expect(planFrame).not.toMatch(/PLAN\s+PLAN/);
-    expect(errorFrame).toContain("ERROR · aborted");
+    expect(errorFrame).toContain("ERROR · failed");
     expect(errorFrame).not.toMatch(/ERROR\s+ERROR/);
   });
 
@@ -191,8 +272,8 @@ describe("ResultsTable", () => {
       />,
     );
 
-    expect(frame).toContain("1 rows affected");
-    expect(frame).toContain("✓ INSERT OK · 1 rows · rowid 42");
+    expect(frame).toContain("1 row affected");
+    expect(frame).toContain("✓ INSERT OK · 1 row · rowid 42");
   });
 
   it("renders 0 rows matched for affected outcomes with zero changes", async () => {
@@ -441,7 +522,7 @@ describe("ResultsTable", () => {
       />,
     );
 
-    expect(frame).toContain("(50 total) · capped, rest not loaded");
+    expect(frame).toContain("(50 loaded) · capped, rest not loaded");
   });
 
   it("caps physical rows when a result card body wraps", async () => {
@@ -507,6 +588,30 @@ describe("ResultsTable", () => {
     expect(childLine.indexOf("USE TEMP B-TREE")).toBeGreaterThan(
       rootLine.indexOf("SCAN users"),
     );
+  });
+
+  it("styles SQL NULL apart from the text NULL", async () => {
+    const outcome: QueryOutcome = {
+      kind: "rows",
+      columns: [
+        { name: "a", type: null },
+        { name: "b", type: null },
+      ],
+      rows: [[null, "NULL"]],
+    };
+
+    const frame = await captureRaw(
+      <ResultsTable
+        outcome={outcome}
+        sql="SELECT NULL, 'NULL'"
+        theme={HIGH_CONTRAST_THEME}
+        columns={80}
+      />,
+    );
+
+    const row = frame.split("\n").find((l) => l.includes("| NULL |"))!;
+    expect(row).toContain("\u001b[3m\u001b[90m NULL \u001b[23m");
+    expect(row.split("\u001b[3m").length - 1).toBe(1);
   });
 
   it("renders the side-effect body in the theme's muted color", async () => {

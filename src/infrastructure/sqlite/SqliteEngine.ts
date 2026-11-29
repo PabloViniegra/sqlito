@@ -1,5 +1,4 @@
 import BetterSqlite3 from "better-sqlite3";
-import { randomUUID } from "node:crypto";
 import {
   closeSync,
   mkdirSync,
@@ -15,12 +14,15 @@ import type {
   StatementResult,
 } from "../../domain/database/Database.ts";
 import { escapeCsvField } from "../../domain/schema/escapeCsvField.ts";
+import { tempPathFor } from "./tempPath.ts";
 
 export type BetterSqliteDriver = BetterSqlite3.Database;
 
 const CSV_FLUSH_ROWS = 1000;
 const MAX_SAFE = BigInt(Number.MAX_SAFE_INTEGER);
 const MIN_SAFE = BigInt(Number.MIN_SAFE_INTEGER);
+// the UI holds several results and re-encodes cells, so peak memory is a multiple of this
+const MAX_RESULT_BYTES = 16 * 1024 * 1024;
 
 /**
  * Synchronous core shared by the in-process adapter and the worker process.
@@ -31,12 +33,15 @@ export class SqliteEngine {
   private readonly driver: BetterSqliteDriver;
   private readonly owned: boolean;
 
-  constructor(source: string | BetterSqliteDriver, { readonly = false } = {}) {
+  constructor(
+    source: string | BetterSqliteDriver,
+    { readonly = false, fileMustExist = false } = {},
+  ) {
     this.owned = !(source instanceof BetterSqlite3);
     this.driver =
       source instanceof BetterSqlite3
         ? source
-        : new BetterSqlite3(source, { readonly });
+        : new BetterSqlite3(source, { readonly, fileMustExist });
   }
 
   exec(sql: string): void {
@@ -56,18 +61,34 @@ export class SqliteEngine {
     stmt.raw(true);
     const columns = stmt.columns().map((c) => ({ name: c.name, type: c.type }));
     const rows: SqliteValue[][] = [];
-    let truncated = false;
+    let seen = 0;
+    let bytes = 0;
     for (const row of iterateWith(stmt, params)) {
-      if (rows.length >= maxRows) {
-        truncated = true;
-        break;
+      seen++;
+      if (rows.length < maxRows && bytes < MAX_RESULT_BYTES) {
+        rows.push(narrowRow(row));
+        bytes += approximateBytes(row);
       }
-      rows.push(narrowRow(row));
+      // a read can stop early; for a write the row count is the change count
+      else if (stmt.readonly) break;
     }
-    return { kind: "rows", columns, rows, truncated, readonly: stmt.readonly };
+    const truncated = seen > rows.length;
+    return {
+      kind: "rows",
+      columns,
+      rows,
+      truncated,
+      readonly: stmt.readonly,
+      ...(truncated && !stmt.readonly && { totalRows: seen }),
+    };
   }
 
-  exportCsv(sql: string, params: BindParams, dest: string): number {
+  exportCsv(
+    sql: string,
+    params: BindParams,
+    dest: string,
+    tmp = tempPathFor(dest),
+  ): number {
     const stmt = this.driver.prepare(sql).safeIntegers(true);
     if (!stmt.reader || !stmt.readonly) {
       throw new Error("only read-only queries can be re-run for export");
@@ -76,7 +97,6 @@ export class SqliteEngine {
     mkdirSync(dirname(dest), { recursive: true });
     // stream into a sibling file so a failed or cancelled export never
     // clobbers an existing destination
-    const tmp = `${dest}.${randomUUID()}.tmp`;
     const fd = openSync(tmp, "w");
     let rowsWritten = 0;
     try {
@@ -101,6 +121,10 @@ export class SqliteEngine {
     return rowsWritten;
   }
 
+  get inTransaction(): boolean {
+    return this.driver.open && this.driver.inTransaction;
+  }
+
   close(): void {
     if (this.owned) this.driver.close();
   }
@@ -112,6 +136,16 @@ function iterateWith(
 ): IterableIterator<SqliteValue[]> {
   // SAFETY: raw(true) makes better-sqlite3 yield each row as an array of SQLite values.
   return stmt.iterate(params) as IterableIterator<SqliteValue[]>;
+}
+
+function approximateBytes(row: readonly SqliteValue[]): number {
+  let total = 0;
+  for (const value of row) {
+    if (typeof value === "string") total += value.length * 2;
+    else if (value instanceof Uint8Array) total += value.byteLength;
+    else total += 8;
+  }
+  return total;
 }
 
 function narrowRow(row: SqliteValue[]): SqliteValue[] {

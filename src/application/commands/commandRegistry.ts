@@ -33,7 +33,7 @@ export const COMMAND_DESCRIPTORS = {
   },
   forget: { name: ".forget <name>", description: "Delete a favorite" },
   theme: {
-    name: ".theme <name>",
+    name: ".theme [name]",
     description: "Switch the active theme (default, high-contrast)",
   },
   mode: {
