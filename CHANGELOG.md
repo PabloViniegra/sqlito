@@ -1,3 +1,9 @@
+# [1.5.0](https://github.com/PabloViniegra/sqlito/compare/v1.4.1...v1.5.0) (2026-11-29)
+
+### Features
+
+- harden everyday use from QA findings ([859fe49](https://github.com/PabloViniegra/sqlito/commit/859fe498d9452d05a748691c20bf5b5a7de96f92))
+
 ## [1.4.1](https://github.com/PabloViniegra/sqlito/compare/v1.4.0...v1.4.1) (2026-11-29)
 
 ### Bug Fixes
