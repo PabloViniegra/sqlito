@@ -531,6 +531,8 @@ describe("COMMAND_REGISTRY", () => {
     "forget",
     "export",
     "theme",
+    "mode",
+    "inspect",
     "copy",
   ].sort();
 

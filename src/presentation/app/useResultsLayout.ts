@@ -44,6 +44,8 @@ export type AppLayout = {
   paletteMatches: readonly CommandDescriptor[];
   autocompleteMaxLines: number;
   paletteMaxLines: number;
+  inspectorMaxLines: number;
+  inspectorDetailLines: number;
   statusMaxLines: number;
   compactStatus: boolean;
   headerVisible: boolean;
@@ -97,7 +99,9 @@ export function calculateResultsLayout({
     terminalWidth,
     promptPrefix,
   );
-  const overlayActive = palette !== null || popup !== null;
+  const inspector = state.inspector;
+  const overlayActive =
+    palette !== null || popup !== null || inspector !== null;
   const inputLines = overlayActive ? 1 : promptLines;
   const nominalHeaderLines = headerLines(terminalWidth);
   const headerVisible = rows >= nominalHeaderLines + inputLines;
@@ -138,12 +142,27 @@ export function calculateResultsLayout({
             ? Math.max(0, rows - fixedLines)
             : autocompleteWithPromptLines,
         );
-  const promptVisible = palette === null && !autocompleteReplacesPrompt;
+  const inspectorActive =
+    inspector !== null && palette === null && popup === null;
+  const inspectorAvailable = Math.max(0, rows - fixedLines);
+  const inspectorMaxLines = !inspectorActive
+    ? 0
+    : inspectorAvailable <= 6
+      ? Math.min(inspectorAvailable, 5)
+      : Math.min(10, Math.max(5, Math.floor(inspectorAvailable / 2)));
+  const inspectorDetailLines = Math.max(
+    1,
+    inspectorMaxLines - OVERLAY_CHROME_LINES.inspector,
+  );
+  const promptVisible =
+    palette === null && !autocompleteReplacesPrompt && !inspectorActive;
   const promptSlotLines = promptVisible
     ? promptLines
-    : palette === null
-      ? 0
-      : paletteMaxLines;
+    : palette !== null
+      ? paletteMaxLines
+      : inspectorActive
+        ? inspectorMaxLines
+        : 0;
 
   const resultsView = layoutResults(
     pastQueriesView.visible,
@@ -157,6 +176,8 @@ export function calculateResultsLayout({
     paletteMatches,
     autocompleteMaxLines,
     paletteMaxLines,
+    inspectorMaxLines,
+    inspectorDetailLines,
     statusMaxLines,
     compactStatus,
     headerVisible,

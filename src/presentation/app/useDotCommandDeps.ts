@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import type { QueryOutcome } from "../../domain/sql/QueryOutcome.ts";
 import { historyKindFor } from "../../domain/sql/historyKind.ts";
 import type { AppDispatch, DotCommandDeps } from "./dotCommand.ts";
 import type { AppState } from "./appReducer.ts";
@@ -10,11 +11,13 @@ export function useDotCommandDeps({
   state,
   dispatch,
   lastSuccessfulSqlRef,
+  expandedRowsOutcome,
 }: {
   deps: AppDeps;
   state: AppState;
   dispatch: AppDispatch;
   lastSuccessfulSqlRef: MutableRefObject<string>;
+  expandedRowsOutcome: Extract<QueryOutcome, { kind: "rows" }> | null;
 }): DotCommandDeps {
   return useMemo(
     () => ({
@@ -46,6 +49,8 @@ export function useDotCommandDeps({
       forgetFavorite: deps.forgetFavorite,
       favorites: state.favorites,
       switchTheme: deps.switchTheme,
+      viewMode: state.viewMode,
+      expandedRowsOutcome,
     }),
     [
       deps.exportCsv,
@@ -62,6 +67,8 @@ export function useDotCommandDeps({
       state.lastOutcome,
       state.variables,
       state.favorites,
+      state.viewMode,
+      expandedRowsOutcome,
       lastSuccessfulSqlRef,
     ],
   );

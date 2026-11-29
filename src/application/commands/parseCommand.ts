@@ -7,6 +7,8 @@ type SetResult =
   { ok: true; name: string; raw: string } | { ok: false; error: string };
 type UnsetResult = { ok: true; name: string } | { ok: false; error: string };
 type NamedResult = { ok: true; name: string } | { ok: false; error: string };
+type OptionalNameResult =
+  { ok: true; name?: string } | { ok: false; error: string };
 
 export type DotCommand =
   | { kind: "export"; path: string }
@@ -24,6 +26,8 @@ export type DotCommand =
   | { kind: "run"; name: string }
   | { kind: "forget"; name: string }
   | { kind: "theme"; name: string }
+  | { kind: "mode"; name?: string }
+  | { kind: "inspect" }
   | { kind: "copy" };
 
 export type DotCommandResult =
@@ -127,6 +131,22 @@ const validators = new Map<string, Validator>(
       if (args.length > 1)
         return { ok: false, error: "theme: too many arguments" };
       return { ok: true, command: { kind: "theme", name: args[0]! } };
+    },
+    mode(args) {
+      if (args.length > 1)
+        return { ok: false, error: "mode: too many arguments" };
+      return {
+        ok: true,
+        command:
+          args[0] === undefined
+            ? { kind: "mode" }
+            : { kind: "mode", name: args[0] },
+      };
+    },
+    inspect(args) {
+      if (args.length > 0)
+        return { ok: false, error: "inspect: too many arguments" };
+      return { ok: true, command: { kind: "inspect" } };
     },
     copy(args) {
       if (args.length > 0)
@@ -275,4 +295,18 @@ export function parseUnsetCommand(line: string): UnsetResult {
   if (!r.ok) return r;
   if (r.command.kind !== "unset") return unknown(line);
   return { ok: true, name: r.command.name };
+}
+
+export function parseModeCommand(line: string): OptionalNameResult {
+  const r = runValidator(line, ["mode"]);
+  if (!r.ok) return r;
+  if (r.command.kind !== "mode") return unknown(line);
+  return r.command.name === undefined
+    ? { ok: true }
+    : { ok: true, name: r.command.name };
+}
+
+export function parseInspectCommand(line: string): NoArgResult {
+  const r = runValidator(line, ["inspect"]);
+  return r.ok && r.command.kind === "inspect" ? { ok: true } : r;
 }

@@ -36,6 +36,14 @@ export const COMMAND_DESCRIPTORS = {
     name: ".theme <name>",
     description: "Switch the active theme (default, high-contrast)",
   },
+  mode: {
+    name: ".mode [name]",
+    description: "Switch output mode (table, vertical, json, jsonl, markdown)",
+  },
+  inspect: {
+    name: ".inspect",
+    description: "Inspect rows and cells of the last result (^O)",
+  },
   export: {
     name: ".export <path>",
     description: "Export the last result to CSV",

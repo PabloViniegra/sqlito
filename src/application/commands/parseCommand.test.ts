@@ -8,6 +8,8 @@ import {
   parseForgetCommand,
   parseHelpCommand,
   parseIndexesCommand,
+  parseInspectCommand,
+  parseModeCommand,
   parseQuitCommand,
   parseRunCommand,
   parseSaveCommand,
@@ -567,6 +569,57 @@ describe("parseDotCommand (theme)", () => {
     expect(parseDotCommand(".theme high-contrast")).toEqual({
       ok: true,
       command: { kind: "theme", name: "high-contrast" },
+    });
+  });
+});
+
+describe("parseModeCommand", () => {
+  it("parses '.mode' without arguments", () => {
+    expect(parseModeCommand(".mode")).toEqual({ ok: true });
+  });
+
+  it("parses '.mode vertical'", () => {
+    expect(parseModeCommand(".mode vertical")).toEqual({
+      ok: true,
+      name: "vertical",
+    });
+  });
+
+  it("errors on too many arguments", () => {
+    expect(parseModeCommand(".mode a b")).toEqual({
+      ok: false,
+      error: "mode: too many arguments",
+    });
+  });
+
+  it("routes via parseDotCommand", () => {
+    expect(parseDotCommand(".mode json")).toEqual({
+      ok: true,
+      command: { kind: "mode", name: "json" },
+    });
+    expect(parseDotCommand(".mode")).toEqual({
+      ok: true,
+      command: { kind: "mode" },
+    });
+  });
+});
+
+describe("parseInspectCommand", () => {
+  it("parses '.inspect'", () => {
+    expect(parseInspectCommand(".inspect")).toEqual({ ok: true });
+  });
+
+  it("errors on extra arguments", () => {
+    expect(parseInspectCommand(".inspect 1")).toEqual({
+      ok: false,
+      error: "inspect: too many arguments",
+    });
+  });
+
+  it("routes via parseDotCommand", () => {
+    expect(parseDotCommand(".inspect")).toEqual({
+      ok: true,
+      command: { kind: "inspect" },
     });
   });
 });

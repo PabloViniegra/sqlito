@@ -634,4 +634,30 @@ describe("ResultsTable", () => {
 
     instance.unmount();
   });
+
+  it("highlights the entire selected cell even when values contain literal '|'", async () => {
+    const outcome: QueryOutcome = {
+      kind: "rows",
+      columns: [
+        { name: "expr", type: "TEXT" },
+        { name: "val", type: "TEXT" },
+      ],
+      rows: [["a|b", "ok"]],
+    };
+
+    const raw = await captureRaw(
+      <ResultsTable
+        outcome={outcome}
+        sql="SELECT 'a|b', 'ok'"
+        theme={DEFAULT_THEME}
+        columns={40}
+        selectedRowIndex={0}
+        selectedColIndex={1}
+      />,
+      { columns: 40 },
+    );
+
+    expect(plain(raw)).toContain("| a|b  | ok  |");
+    expect(raw).toContain("\u001b[7m ok  \u001b[27m");
+  });
 });

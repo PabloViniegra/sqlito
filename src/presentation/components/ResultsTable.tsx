@@ -4,13 +4,20 @@ import stringWidth from "string-width";
 import type { QueryOutcome } from "../../domain/sql/QueryOutcome.ts";
 import { outcomeTag, type OutcomeTag } from "../../domain/sql/outcomeTag.ts";
 import type { Theme } from "../../domain/theme/Theme.ts";
+import {
+  DEFAULT_VIEW_MODE,
+  type ViewMode,
+} from "../../domain/view/ViewMode.ts";
 import { truncateCell } from "../../shared/utils/formatCell.ts";
-import { formatBorderedTable } from "../../shared/utils/formatBorderedTable.ts";
+import {
+  formatRowsForMode,
+  type FormattedRowsResult,
+} from "../../shared/utils/formatResultsMode.ts";
 import {
   normalizeLayoutLines,
   normalizeTerminalColumns,
 } from "../layout/terminalDimensions.ts";
-import { buildCard } from "./ResultsTable/card.tsx";
+import { buildCard, type SelectedCell } from "./ResultsTable/card.tsx";
 
 type Props = {
   outcome: QueryOutcome;
@@ -21,6 +28,10 @@ type Props = {
   maxLines?: number;
   /** compact renders only the one-line header */
   variant?: "full" | "compact";
+  viewMode?: ViewMode;
+  columnOffset?: number;
+  selectedRowIndex?: number | null;
+  selectedColIndex?: number | null;
 };
 
 // full-card chrome outside the body: header line + two rules
@@ -34,18 +45,29 @@ function ResultsTableImpl({
   columns: terminalWidth,
   maxLines,
   variant = "full",
+  viewMode = DEFAULT_VIEW_MODE,
+  columnOffset = 0,
+  selectedRowIndex = null,
+  selectedColIndex = null,
 }: Props) {
+  const selectedCell: SelectedCell | null =
+    selectedRowIndex !== null && selectedColIndex !== null
+      ? { rowIndex: selectedRowIndex, colIndex: selectedColIndex }
+      : null;
   terminalWidth = normalizeTerminalColumns(terminalWidth);
   const tag = outcomeTag(outcome);
   const kind = classify(sql, outcome);
-  const table =
+  const formatted =
     outcome.kind === "rows"
-      ? formatBorderedTable(outcome.columns, outcome.rows, terminalWidth)
+      ? formatRowsForMode(
+          outcome.columns,
+          outcome.rows,
+          viewMode,
+          terminalWidth,
+          columnOffset,
+        )
       : null;
-  const metadata =
-    table !== null && table.hiddenColumns > 0
-      ? `${metadataFor(outcome)} · +${table.hiddenColumns} more cols`
-      : metadataFor(outcome);
+  const metadata = formatMetadata(outcome, formatted, viewMode);
   const keyword = tag === "ERROR" || tag === "PLAN" ? null : kind;
   const sqlLabel = truncateCell(
     sql,
@@ -79,9 +101,10 @@ function ResultsTableImpl({
     outcome,
     terminalWidth,
     theme,
-    table,
+    formatted,
     budget - CARD_CHROME,
     kind,
+    selectedCell,
   );
 
   const cardView = (
@@ -99,6 +122,25 @@ function ResultsTableImpl({
     </Box>
   );
   return capped(cardView, terminalWidth, budget, maxLines !== undefined);
+}
+
+function formatMetadata(
+  outcome: QueryOutcome,
+  formatted: FormattedRowsResult | null,
+  viewMode: ViewMode,
+): string {
+  const base = metadataFor(outcome);
+  if (outcome.kind !== "rows" || formatted === null) return base;
+  const parts = [base];
+  if (viewMode !== "table") parts.push(viewMode);
+  if (formatted.hiddenLeft > 0) {
+    parts.push(
+      `cols ${formatted.visibleStart + 1}-${formatted.visibleEnd}/${outcome.columns.length}`,
+    );
+  } else if (formatted.hiddenColumns > 0) {
+    parts.push(`+${formatted.hiddenColumns} more cols`);
+  }
+  return parts.join(" · ");
 }
 
 function capped(

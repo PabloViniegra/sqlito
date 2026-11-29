@@ -2,6 +2,10 @@ import type { HistoryEntry } from "../../domain/history/HistoryEntry.ts";
 import type { QueryOutcome } from "../../domain/sql/QueryOutcome.ts";
 import { DEFAULT_THEME, type Theme } from "../../domain/theme/Theme.ts";
 import {
+  DEFAULT_VIEW_MODE,
+  type ViewMode,
+} from "../../domain/view/ViewMode.ts";
+import {
   readlineReducer,
   type ReadlineIntent,
   type ReadlineState,
@@ -42,6 +46,15 @@ export type CommandPaletteState = {
   index: number;
 };
 
+export type InspectorScope = "cell" | "row";
+
+export type ResultInspectorState = {
+  rowIndex: number;
+  colIndex: number;
+  scope: InspectorScope;
+  scrollOffset: number;
+};
+
 export type AppState = {
   prompt: ReadlineState;
   history: { entries: readonly HistoryEntry[] };
@@ -55,6 +68,9 @@ export type AppState = {
   variables: readonly [string, string][];
   favorites: readonly [string, string][];
   theme: Theme;
+  viewMode: ViewMode;
+  columnOffset: number;
+  inspector: ResultInspectorState | null;
   commandPalette: CommandPaletteState | null;
   /** a statement is executing on the database worker */
   running: boolean;
@@ -92,6 +108,15 @@ export type AppEvent =
   | { type: "removeFavorite"; name: string }
   | { type: "setStatus"; status: StatusMessage | null }
   | { type: "setTheme"; theme: Theme }
+  | { type: "setViewMode"; mode: ViewMode }
+  | { type: "scrollColumns"; delta: -1 | 1; maxOffset: number }
+  | { type: "setColumnOffset"; offset: number }
+  | { type: "openInspector"; colCount?: number }
+  | { type: "closeInspector" }
+  | { type: "moveInspectorRow"; delta: number; rowCount: number }
+  | { type: "moveInspectorCol"; delta: number; colCount: number }
+  | { type: "toggleInspectorScope" }
+  | { type: "scrollInspectorDetail"; delta: number; maxScroll: number }
   | { type: "openCommandPalette" }
   | { type: "closeCommandPalette" }
   | { type: "setCommandPaletteQuery"; query: string }
@@ -112,6 +137,9 @@ export const initialState: AppState = {
   variables: [],
   favorites: [],
   theme: DEFAULT_THEME,
+  viewMode: DEFAULT_VIEW_MODE,
+  columnOffset: 0,
+  inspector: null,
   commandPalette: null,
   running: false,
 };
@@ -148,12 +176,23 @@ export function appReducer(state: AppState, event: AppEvent): AppState {
         statusMessage: null,
         lastOutcome: event.outcome,
         pastQueriesScrollOffset: 0,
+        columnOffset: 0,
+        inspector: null,
       };
       if (state.reverseSearch !== null) next.reverseSearch = null;
       return next;
     }
     case "setStatus": {
       if (event.status === null) {
+        if (state.pastQueriesScrollOffset > 0) {
+          return {
+            ...state,
+            statusMessage: null,
+            pastQueriesScrollOffset: 0,
+            columnOffset: 0,
+            inspector: null,
+          };
+        }
         return { ...state, statusMessage: null, pastQueriesScrollOffset: 0 };
       }
       return { ...state, statusMessage: event.status };
@@ -167,6 +206,8 @@ export function appReducer(state: AppState, event: AppEvent): AppState {
       return {
         ...state,
         pastQueriesScrollOffset: state.pastQueriesScrollOffset + 1,
+        columnOffset: 0,
+        inspector: null,
       };
     }
     case "pastQueriesPageDown":
@@ -174,6 +215,8 @@ export function appReducer(state: AppState, event: AppEvent): AppState {
       return {
         ...state,
         pastQueriesScrollOffset: state.pastQueriesScrollOffset - 1,
+        columnOffset: 0,
+        inspector: null,
       };
     case "exit":
       return state;
@@ -289,6 +332,93 @@ export function appReducer(state: AppState, event: AppEvent): AppState {
       };
     case "setTheme":
       return { ...state, theme: event.theme };
+    case "setViewMode":
+      return { ...state, viewMode: event.mode, columnOffset: 0 };
+    case "scrollColumns": {
+      const clampedCurrent = Math.min(state.columnOffset, event.maxOffset);
+      const nextOffset = Math.max(
+        0,
+        Math.min(event.maxOffset, clampedCurrent + event.delta),
+      );
+      if (nextOffset === state.columnOffset) return state;
+      return { ...state, columnOffset: nextOffset };
+    }
+    case "setColumnOffset": {
+      const nextOffset = Math.max(0, Math.trunc(event.offset));
+      if (nextOffset === state.columnOffset) return state;
+      return { ...state, columnOffset: nextOffset };
+    }
+    case "openInspector": {
+      const maxCol =
+        event.colCount !== undefined && event.colCount > 0
+          ? event.colCount - 1
+          : Number.POSITIVE_INFINITY;
+      const startCol = Math.max(0, Math.min(state.columnOffset, maxCol));
+      return {
+        ...state,
+        autocomplete: null,
+        commandPalette: null,
+        reverseSearch: null,
+        inspector: {
+          rowIndex: 0,
+          colIndex: startCol,
+          scope: "cell",
+          scrollOffset: 0,
+        },
+      };
+    }
+    case "closeInspector":
+      return { ...state, inspector: null };
+    case "moveInspectorRow": {
+      if (state.inspector === null || event.rowCount <= 0) return state;
+      const nextRow = Math.max(
+        0,
+        Math.min(event.rowCount - 1, state.inspector.rowIndex + event.delta),
+      );
+      if (nextRow === state.inspector.rowIndex) return state;
+      return {
+        ...state,
+        inspector: { ...state.inspector, rowIndex: nextRow, scrollOffset: 0 },
+      };
+    }
+    case "moveInspectorCol": {
+      if (state.inspector === null || event.colCount <= 0) return state;
+      const nextCol = Math.max(
+        0,
+        Math.min(event.colCount - 1, state.inspector.colIndex + event.delta),
+      );
+      if (nextCol === state.inspector.colIndex) return state;
+      return {
+        ...state,
+        inspector: { ...state.inspector, colIndex: nextCol, scrollOffset: 0 },
+      };
+    }
+    case "toggleInspectorScope": {
+      if (state.inspector === null) return state;
+      return {
+        ...state,
+        inspector: {
+          ...state.inspector,
+          scope: state.inspector.scope === "cell" ? "row" : "cell",
+          scrollOffset: 0,
+        },
+      };
+    }
+    case "scrollInspectorDetail": {
+      if (state.inspector === null) return state;
+      const nextScroll = Math.max(
+        0,
+        Math.min(
+          Math.max(0, event.maxScroll),
+          state.inspector.scrollOffset + event.delta,
+        ),
+      );
+      if (nextScroll === state.inspector.scrollOffset) return state;
+      return {
+        ...state,
+        inspector: { ...state.inspector, scrollOffset: nextScroll },
+      };
+    }
     case "openCommandPalette":
       return { ...state, commandPalette: { query: "", index: 0 } };
     case "closeCommandPalette":

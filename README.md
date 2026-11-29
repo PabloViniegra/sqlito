@@ -65,6 +65,9 @@ is a layer on top of that one command.
 | **History**                  | Persistent per database, with Up / Down recall and `Ctrl+R` reverse search.                      |
 | **Command palette**          | `Ctrl+P` surfaces every dot-command.                                                             |
 | **Query plans**              | `.explain` re-runs the last query as `EXPLAIN QUERY PLAN` and draws the tree.                    |
+| **Output modes**             | `.mode` switches between `table`, `vertical`, `json`, `jsonl` and `markdown`.                    |
+| **Wide tables**              | `Shift+←` / `Shift+→` scroll through columns that do not fit the terminal.                       |
+| **Result inspector**         | `Ctrl+O` opens any row or cell in full, with JSON pretty-printed.                                |
 | **Export**                   | Current result to CSV, as a file (`.export`) or on the clipboard (`.copy`).                      |
 | **Variables and favourites** | `.set` / `.vars` for `:name` placeholders; `.save` / `.run` for saved queries.                   |
 | **Themes**                   | `.theme`, persisted to `~/.config/sqlito/config.json`.                                           |
@@ -143,30 +146,45 @@ HMR-style reloads on save without an extra bundling step.
 | `Ctrl+L`              | Clear the screen and re-anchor the prompt.                                                          |
 | `Ctrl+P`              | Open the command palette.                                                                           |
 | `Ctrl+R`              | Open reverse-i-search over the history.                                                             |
+| `Ctrl+O`              | Open the result inspector on the latest result set.                                                 |
+| `Shift+←` / `Shift+→` | Scroll the latest result one column left / right (`table` and `markdown` modes).                    |
 | `Ctrl+C`              | Cancel the running query, or exit when idle.                                                        |
 | Bracketed paste       | Multi-line paste (`ESC[200~ … ESC[201~`) inserts newlines into the prompt without triggering Enter. |
 | `PageUp` / `PageDown` | Scroll the past-queries viewport.                                                                   |
 
+Inside the result inspector:
+
+| Shortcut                         | Action                                      |
+| -------------------------------- | ------------------------------------------- |
+| `↑` / `↓` or `k` / `j`           | Previous / next row.                        |
+| `←` / `→` or `h` / `l`           | Previous / next column (the table follows). |
+| `Home` / `End` or `g` / `G`      | First / last row.                           |
+| `Enter`, `Space` or `r`          | Toggle between the cell and the whole row.  |
+| `PageUp` / `PageDown` or `K`/`J` | Scroll a long value.                        |
+| `Esc`, `q` or `Ctrl+O`           | Close the inspector.                        |
+
 ### Dot-commands
 
-| Command                 | Description                                                                 |
-| ----------------------- | --------------------------------------------------------------------------- |
-| `.tables`               | List every table in the database.                                           |
-| `.schema [table]`       | Print CREATE statements for every table, or for `<table>` plus its indexes. |
-| `.indexes`              | List every index in the database, with its table.                           |
-| `.set <name> <val>`     | Define a session variable, usable as `:name` in SQL.                        |
-| `.unset <name>`         | Remove a session variable.                                                  |
-| `.vars`                 | List active session variables.                                              |
-| `.explain`              | Re-run the last query with `EXPLAIN QUERY PLAN`.                            |
-| `.save <name>`          | Save the last query as a favourite.                                         |
-| `.favorites`            | List saved favourites.                                                      |
-| `.run <name>`           | Load a favourite's SQL into the prompt.                                     |
-| `.forget <name>`        | Delete a favourite.                                                         |
-| `.theme <name>`         | Switch the active theme (`default`, `high-contrast`).                       |
-| `.export <path>`        | Export the last result to a CSV file.                                       |
-| `.copy`                 | Copy the last result to the clipboard as CSV.                               |
-| `.help`                 | Show the command reference.                                                 |
-| `.quit` (alias `.exit`) | Close the database and exit.                                                |
+| Command                 | Description                                                                        |
+| ----------------------- | ---------------------------------------------------------------------------------- |
+| `.tables`               | List every table in the database.                                                  |
+| `.schema [table]`       | Print CREATE statements for every table, or for `<table>` plus its indexes.        |
+| `.indexes`              | List every index in the database, with its table.                                  |
+| `.set <name> <val>`     | Define a session variable, usable as `:name` in SQL.                               |
+| `.unset <name>`         | Remove a session variable.                                                         |
+| `.vars`                 | List active session variables.                                                     |
+| `.explain`              | Re-run the last query with `EXPLAIN QUERY PLAN`.                                   |
+| `.save <name>`          | Save the last query as a favourite.                                                |
+| `.favorites`            | List saved favourites.                                                             |
+| `.run <name>`           | Load a favourite's SQL into the prompt.                                            |
+| `.forget <name>`        | Delete a favourite.                                                                |
+| `.theme <name>`         | Switch the active theme (`default`, `high-contrast`).                              |
+| `.mode [name]`          | Show or switch the output mode (`table`, `vertical`, `json`, `jsonl`, `markdown`). |
+| `.inspect`              | Open the result inspector (same as `Ctrl+O`).                                      |
+| `.export <path>`        | Export the last result to a CSV file.                                              |
+| `.copy`                 | Copy the last result to the clipboard as CSV.                                      |
+| `.help`                 | Show the command reference.                                                        |
+| `.quit` (alias `.exit`) | Close the database and exit.                                                       |
 
 ## Architecture
 
@@ -289,6 +307,9 @@ PLAN` view (`.explain`), favourite queries
 
 - **v1.2 – v1.3** — Diagnostics fixes and a cancellable worker process:
   queries run off the UI process and `Ctrl+C` stops them.
+
+- **Next** — Result exploration: output modes (`.mode`), horizontal column
+  scrolling and the row / cell inspector (`Ctrl+O`, `.inspect`).
 
 Planned:
 

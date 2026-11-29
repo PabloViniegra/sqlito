@@ -1,5 +1,6 @@
 import stringWidth from "string-width";
 import type { QueryOutcome } from "../../../domain/sql/QueryOutcome.ts";
+import type { ViewMode } from "../../../domain/view/ViewMode.ts";
 import { truncateCell } from "../../../shared/utils/formatCell.ts";
 import {
   normalizeLayoutLines,
@@ -14,6 +15,7 @@ export type StatusBarLayoutInput = {
   columns: number;
   lastOutcome: QueryOutcome | null;
   running?: boolean;
+  viewMode?: ViewMode;
   maxLines?: number;
 };
 
@@ -38,6 +40,7 @@ export function layoutStatusBar({
   columns,
   lastOutcome,
   running = false,
+  viewMode = "table",
   maxLines = Number.POSITIVE_INFINITY,
 }: StatusBarLayoutInput): StatusBarLayout | null {
   const terminalWidth = normalizeTerminalColumns(columns);
@@ -46,7 +49,8 @@ export function layoutStatusBar({
   const horizontalPadding = terminalWidth >= 3 ? 1 : 0;
   const contentWidth = Math.max(1, terminalWidth - horizontalPadding * 2);
   const rule = "─".repeat(terminalWidth);
-  const counterText = `${historyCount} history · ${favoritesCount} favorites`;
+  const modeSuffix = viewMode === "table" ? "" : ` · ${viewMode}`;
+  const counterText = `${historyCount} history · ${favoritesCount} favorites${modeSuffix}`;
   const hintsText = `^R search · ^P palette · ^C ${running ? "cancel" : "quit"}`;
   const outcome = lastOutcome === null ? null : renderOutcomeChip(lastOutcome);
   let showPath = true;

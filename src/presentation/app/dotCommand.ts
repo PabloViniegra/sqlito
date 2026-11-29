@@ -18,6 +18,11 @@ import {
 } from "../../application/variables/SessionVariables.ts";
 import type { PlanNode } from "../../domain/sql/PlanNode.ts";
 import type { QueryOutcome } from "../../domain/sql/QueryOutcome.ts";
+import {
+  formatAvailableViewModes,
+  parseViewMode,
+  type ViewMode,
+} from "../../domain/view/ViewMode.ts";
 import cliTruncate from "cli-truncate";
 import type { AppEvent, StatusMessage } from "./appReducer.ts";
 
@@ -40,6 +45,8 @@ export type DotCommandDeps = {
   forgetFavorite: ForgetFavorite;
   favorites: readonly [string, string][];
   switchTheme: SwitchTheme;
+  viewMode: ViewMode;
+  expandedRowsOutcome: Extract<QueryOutcome, { kind: "rows" }> | null;
 };
 
 const FAVORITE_SQL_WIDTH = 60;
@@ -122,6 +129,14 @@ export const COMMAND_REGISTRY: CommandRegistry = {
   theme: {
     ...COMMAND_DESCRIPTORS.theme,
     run: (command, deps) => runTheme(deps, command.name),
+  },
+  mode: {
+    ...COMMAND_DESCRIPTORS.mode,
+    run: (command, deps) => runMode(deps, command.name),
+  },
+  inspect: {
+    ...COMMAND_DESCRIPTORS.inspect,
+    run: (_command, deps) => runInspect(deps),
   },
   copy: {
     ...COMMAND_DESCRIPTORS.copy,
@@ -310,6 +325,37 @@ async function runTheme(deps: DotCommandDeps, name: string): Promise<void> {
   } catch (err) {
     setStatus(deps, err instanceof Error ? err.message : String(err), "error");
   }
+}
+
+function runMode(deps: DotCommandDeps, name?: string): void {
+  if (name === undefined) {
+    setStatus(
+      deps,
+      `mode: ${deps.viewMode} (available: ${formatAvailableViewModes()})`,
+      "info",
+    );
+    return;
+  }
+  const parsed = parseViewMode(name);
+  if (parsed === null) {
+    setStatus(
+      deps,
+      `unknown mode: ${name} (expected: ${formatAvailableViewModes()})`,
+      "error",
+    );
+    return;
+  }
+  deps.dispatch({ type: "setViewMode", mode: parsed });
+  setStatus(deps, `mode set to ${parsed}`, "info");
+}
+
+function runInspect(deps: DotCommandDeps): void {
+  const target = deps.expandedRowsOutcome;
+  if (target === null || target.rows.length === 0) {
+    setStatus(deps, "No rows to inspect", "error");
+    return;
+  }
+  deps.dispatch({ type: "openInspector", colCount: target.columns.length });
 }
 
 function setStatus(

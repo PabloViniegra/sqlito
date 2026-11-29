@@ -6,6 +6,7 @@ import { AutocompletePopup } from "../components/AutocompletePopup.tsx";
 import { CommandPalette } from "../components/CommandPalette.tsx";
 import { Header } from "../components/Header.tsx";
 import { Prompt } from "../components/Prompt.tsx";
+import { ResultInspector } from "../components/ResultInspector.tsx";
 import { ResultsTable } from "../components/ResultsTable.tsx";
 import { StatusBar } from "../components/StatusBar.tsx";
 import { useViewportSize } from "../hooks/useViewportSize.ts";
@@ -32,13 +33,14 @@ export function createApp(components: AppComponents) {
     const { rows, columns } = useViewportSize();
     const [state, dispatch] = useReducer(appReducer, initialState);
     const deps = useAppDeps({ db, schema, dispatch });
-    useAppKeybindings({ deps, state, dispatch });
     const {
       prefix,
       suggestions,
       paletteMatches,
       autocompleteMaxLines,
       paletteMaxLines,
+      inspectorMaxLines,
+      inspectorDetailLines,
       statusMaxLines,
       compactStatus,
       headerVisible,
@@ -47,9 +49,23 @@ export function createApp(components: AppComponents) {
       resultsView,
     } = calculateResultsLayout({ state, deps, columns, rows });
 
+    const expanded = resultsView.expanded;
+    const expandedRowsOutcome =
+      expanded !== null && expanded.outcome.kind === "rows"
+        ? expanded.outcome
+        : null;
+    useAppKeybindings({
+      deps,
+      state,
+      dispatch,
+      columns,
+      expandedRowsOutcome,
+      inspectorDetailLines,
+    });
+
     const popup = state.autocomplete;
     const palette = state.commandPalette;
-    const expanded = resultsView.expanded;
+    const inspector = state.inspector;
 
     return (
       <Box flexDirection="column" height={rows}>
@@ -90,9 +106,35 @@ export function createApp(components: AppComponents) {
               theme={state.theme}
               columns={columns}
               maxLines={resultsView.expandedMaxLines}
+              viewMode={state.viewMode}
+              columnOffset={state.columnOffset}
+              selectedRowIndex={
+                inspector !== null && expandedRowsOutcome !== null
+                  ? inspector.rowIndex
+                  : null
+              }
+              selectedColIndex={
+                inspector !== null && expandedRowsOutcome !== null
+                  ? inspector.colIndex
+                  : null
+              }
             />
           </Box>
         )}
+        {inspector !== null &&
+        inspectorMaxLines > 0 &&
+        expandedRowsOutcome !== null &&
+        expandedRowsOutcome.rows.length > 0 &&
+        palette === null &&
+        popup === null ? (
+          <ResultInspector
+            outcome={expandedRowsOutcome}
+            inspector={inspector}
+            theme={state.theme}
+            columns={columns}
+            maxLines={inspectorMaxLines}
+          />
+        ) : null}
         {popup !== null && autocompleteMaxLines > 0 && palette === null ? (
           <Box width={columns} flexDirection="column" overflowX="hidden">
             <AutocompletePopup
@@ -132,6 +174,7 @@ export function createApp(components: AppComponents) {
             columns={columns}
             lastOutcome={state.lastOutcome}
             running={state.running}
+            viewMode={state.viewMode}
             compact={compactStatus}
             maxLines={statusMaxLines}
           />

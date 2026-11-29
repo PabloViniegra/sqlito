@@ -14,7 +14,13 @@ describe("formatBorderedTable", () => {
   it("returns no lines for zero columns", () => {
     expect(formatBorderedTable([], [], 80)).toEqual({
       lines: [],
+      rowCells: [],
       hiddenColumns: 0,
+      hiddenLeft: 0,
+      hiddenRight: 0,
+      visibleStart: 0,
+      visibleEnd: 0,
+      maxColumnOffset: 0,
     });
   });
 
@@ -106,5 +112,24 @@ describe("formatBorderedTable", () => {
       expect(stringWidth(line)).toBeLessThanOrEqual(40);
     }
     expect(lines[3]).toContain("…");
+  });
+
+  it("slices columns horizontally with columnOffset and clamps to maxColumnOffset", () => {
+    const cols = makeColumns(10);
+    const rows = [Array.from({ length: 10 }, (_, i) => `v${i}`)];
+    const shifted = formatBorderedTable(cols, rows, 40, 3);
+    expect(shifted.visibleStart).toBe(3);
+    expect(shifted.hiddenLeft).toBe(3);
+    expect(shifted.hiddenRight).toBe(2);
+    expect(shifted.lines[3]).toContain("v3");
+    expect(shifted.lines[3]).not.toContain("v0");
+    for (const line of shifted.lines) {
+      expect(stringWidth(line)).toBeLessThanOrEqual(40);
+    }
+
+    const clamped = formatBorderedTable(cols, rows, 40, 999);
+    expect(clamped.visibleStart).toBe(clamped.maxColumnOffset);
+    expect(clamped.hiddenRight).toBe(0);
+    expect(clamped.lines[3]).toContain("v9");
   });
 });

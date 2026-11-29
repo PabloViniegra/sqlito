@@ -990,4 +990,49 @@ describe("appReducer", () => {
       expect(next.commandPalette?.index).toBe(2);
     });
   });
+
+  describe("columnOffset and inspector", () => {
+    it("clamps stale columnOffset before applying scrollColumns delta", () => {
+      const scrolled = { ...initialState, columnOffset: 5 };
+      const next = appReducer(scrolled, {
+        type: "scrollColumns",
+        delta: -1,
+        maxOffset: 3,
+      });
+      expect(next.columnOffset).toBe(2);
+    });
+
+    it("opens inspector at the current columnOffset clamped to colCount", () => {
+      const scrolled = { ...initialState, columnOffset: 3 };
+      const opened = appReducer(scrolled, {
+        type: "openInspector",
+        colCount: 5,
+      });
+      expect(opened.inspector?.colIndex).toBe(3);
+
+      const clamped = appReducer(scrolled, {
+        type: "openInspector",
+        colCount: 2,
+      });
+      expect(clamped.inspector?.colIndex).toBe(1);
+    });
+
+    it("clears inspector and columnOffset on setStatus(null) when scrolled back", () => {
+      const scrolled = {
+        ...initialState,
+        pastQueriesScrollOffset: 2,
+        columnOffset: 3,
+        inspector: {
+          rowIndex: 1,
+          colIndex: 2,
+          scope: "cell" as const,
+          scrollOffset: 0,
+        },
+      };
+      const next = appReducer(scrolled, { type: "setStatus", status: null });
+      expect(next.pastQueriesScrollOffset).toBe(0);
+      expect(next.columnOffset).toBe(0);
+      expect(next.inspector).toBeNull();
+    });
+  });
 });

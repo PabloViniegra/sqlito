@@ -1,5 +1,7 @@
 import { useInput, useStdout, usePaste } from "ink";
 import { useRef, type MutableRefObject } from "react";
+import type { QueryOutcome } from "../../domain/sql/QueryOutcome.ts";
+import { computeVisibleColumnWindow } from "../../shared/utils/formatBorderedTable.ts";
 import { usePromptInput } from "../hooks/usePromptInput.ts";
 import type { AppState } from "./appReducer.ts";
 import { deriveAutocompleteContext } from "./autocompleteContext.ts";
@@ -7,6 +9,7 @@ import { handleAutocompleteInput } from "./autocompleteInput.ts";
 import { clearScreen } from "./clearScreen.ts";
 import { handleCommandPaletteInput } from "./commandPaletteInput.ts";
 import { handleDotCommand, type AppDispatch } from "./dotCommand.ts";
+import { handleInspectorInput } from "./inspectorInput.ts";
 import { promptKeymapReadlineIntent } from "./promptKeymap.ts";
 import { recallError } from "./recallError.ts";
 import { handleReverseSearchInput } from "./reverseSearchInput.ts";
@@ -20,10 +23,16 @@ export function useAppKeybindings({
   deps,
   state,
   dispatch,
+  columns,
+  expandedRowsOutcome,
+  inspectorDetailLines,
 }: {
   deps: AppDeps;
   state: AppState;
   dispatch: AppDispatch;
+  columns: number;
+  expandedRowsOutcome: Extract<QueryOutcome, { kind: "rows" }> | null;
+  inspectorDetailLines: number;
 }): void {
   const { stdout } = useStdout();
 
@@ -38,6 +47,7 @@ export function useAppKeybindings({
     state,
     dispatch,
     lastSuccessfulSqlRef,
+    expandedRowsOutcome,
   });
   const submitQuery = useSubmitQuery({
     deps,
@@ -54,7 +64,8 @@ export function useAppKeybindings({
   const overlayActive =
     state.autocomplete !== null ||
     state.commandPalette !== null ||
-    state.reverseSearch !== null;
+    state.reverseSearch !== null ||
+    state.inspector !== null;
 
   useInput((input, key) => {
     if (key.ctrl && input === "l") {
@@ -63,6 +74,35 @@ export function useAppKeybindings({
       // it or the screen stays blank until something else touches state.
       if (stdout !== undefined) clearScreen(stdout);
       dispatch({ type: "setStatus", status: null });
+      return;
+    }
+    if (key.ctrl && input === "c") {
+      if (!state.running) {
+        deps.quit();
+        return;
+      }
+      // the replacement connection starts without temp tables or ATTACHed schemas
+      if (deps.db.cancel()) void deps.schema.refresh();
+      return;
+    }
+    if (state.inspector !== null) {
+      if (
+        expandedRowsOutcome === null ||
+        expandedRowsOutcome.rows.length === 0
+      ) {
+        dispatch({ type: "closeInspector" });
+        return;
+      }
+      handleInspectorInput({
+        input,
+        key,
+        inspector: state.inspector,
+        outcome: expandedRowsOutcome,
+        columnOffset: state.columnOffset,
+        terminalWidth: columns,
+        detailVisibleLines: inspectorDetailLines,
+        dispatch,
+      });
       return;
     }
     if (key.pageUp && state.pastQueries.length > 0) {
@@ -82,15 +122,6 @@ export function useAppKeybindings({
         entries: state.history.entries,
         dispatch,
       });
-      return;
-    }
-    if (key.ctrl && input === "c") {
-      if (!state.running) {
-        deps.quit();
-        return;
-      }
-      // the replacement connection starts without temp tables or ATTACHed schemas
-      if (deps.db.cancel()) void deps.schema.refresh();
       return;
     }
     if (state.commandPalette !== null) {
@@ -121,6 +152,40 @@ export function useAppKeybindings({
     }
     if (key.ctrl && input === "p") {
       dispatch({ type: "openCommandPalette" });
+      return;
+    }
+    if (key.ctrl && input === "o") {
+      if (expandedRowsOutcome !== null && expandedRowsOutcome.rows.length > 0) {
+        dispatch({
+          type: "openInspector",
+          colCount: expandedRowsOutcome.columns.length,
+        });
+      } else {
+        dispatch({
+          type: "setStatus",
+          status: { text: "No rows to inspect", kind: "error" },
+        });
+      }
+      return;
+    }
+    if (
+      key.shift &&
+      (key.leftArrow || key.rightArrow) &&
+      expandedRowsOutcome !== null &&
+      (state.viewMode === "table" || state.viewMode === "markdown")
+    ) {
+      const { maxColumnOffset } = computeVisibleColumnWindow(
+        expandedRowsOutcome.columns.length,
+        columns,
+        state.columnOffset,
+      );
+      if (maxColumnOffset > 0) {
+        dispatch({
+          type: "scrollColumns",
+          delta: key.leftArrow ? -1 : 1,
+          maxOffset: maxColumnOffset,
+        });
+      }
       return;
     }
     if (key.tab) {
@@ -179,11 +244,11 @@ export function useAppKeybindings({
       navigateHistory("down");
       return;
     }
-    if (key.leftArrow) {
+    if (key.leftArrow && !key.shift) {
       dispatch({ type: "readline", intent: { type: "MoveLeft" } });
       return;
     }
-    if (key.rightArrow) {
+    if (key.rightArrow && !key.shift) {
       dispatch({ type: "readline", intent: { type: "MoveRight" } });
       return;
     }

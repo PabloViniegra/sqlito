@@ -2,6 +2,7 @@ import { Box, Text } from "ink";
 import { memo } from "react";
 import type { QueryOutcome } from "../../domain/sql/QueryOutcome.ts";
 import type { Theme } from "../../domain/theme/Theme.ts";
+import type { ViewMode } from "../../domain/view/ViewMode.ts";
 import type { StatusMessage } from "../app/appReducer.ts";
 import {
   layoutStatusBar,
@@ -24,6 +25,7 @@ function StatusBarImpl(props: Props) {
     favoritesCount,
     lastOutcome,
     running = false,
+    viewMode = "table",
     compact = false,
   } = props;
   const layout = layoutStatusBar(props);
@@ -48,6 +50,7 @@ function StatusBarImpl(props: Props) {
         favoritesCount={favoritesCount}
         lastOutcome={lastOutcome}
         running={running}
+        viewMode={viewMode}
       />
       {!compact && statusMessage !== null ? (
         <Box
@@ -73,6 +76,7 @@ type StatusSummaryProps = {
   favoritesCount: number;
   lastOutcome: QueryOutcome | null;
   running: boolean;
+  viewMode: ViewMode;
 };
 
 function StatusSummary({
@@ -82,7 +86,9 @@ function StatusSummary({
   favoritesCount,
   lastOutcome,
   running,
+  viewMode,
 }: StatusSummaryProps) {
+  const modeSuffix = viewMode === "table" ? "" : ` · ${viewMode}`;
   return (
     <Box
       width={layout.terminalWidth}
@@ -99,7 +105,7 @@ function StatusSummary({
         <Box flexShrink={0}>
           <Text color={theme.tokens.muted}>{layout.showPath ? " · " : ""}</Text>
           <Text color={theme.tokens.muted}>
-            {`${historyCount} history · ${favoritesCount} favorites`}
+            {`${historyCount} history · ${favoritesCount} favorites${modeSuffix}`}
           </Text>
         </Box>
       ) : null}

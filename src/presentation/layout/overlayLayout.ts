@@ -4,6 +4,7 @@ export const MAX_VISIBLE_OVERLAY_ITEMS = 10;
 export const OVERLAY_CHROME_LINES = {
   autocomplete: 4,
   commandPalette: 5,
+  inspector: 4,
 } as const;
 
 export function overlayLineCount(
