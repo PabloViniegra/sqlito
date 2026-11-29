@@ -1,3 +1,9 @@
+## [1.5.1](https://github.com/PabloViniegra/sqlito/compare/v1.5.0...v1.5.1) (2026-11-29)
+
+### Bug Fixes
+
+- improve command palette and SQL autocomplete ([61ed41d](https://github.com/PabloViniegra/sqlito/commit/61ed41d7b4ad8a6bdc449fcfcd3dcc5dee51030a))
+
 # [1.5.0](https://github.com/PabloViniegra/sqlito/compare/v1.4.1...v1.5.0) (2026-11-29)
 
 ### Features
