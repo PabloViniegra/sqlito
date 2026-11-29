@@ -28,6 +28,7 @@
     "gate": "pnpm exec lint-staged && pnpm typecheck && pnpm test:run && pnpm build && pnpm bench",
     "db:seed": "node scripts/seed-sample-db.mjs",
     "prepare": "husky",
+    "prepublishOnly": "pnpm build",
     "doctor": "npx react-doctor@latest"
   },
   "lint-staged": {
