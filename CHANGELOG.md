@@ -1,3 +1,13 @@
+# [1.4.0](https://github.com/PabloViniegra/sqlito/compare/v1.3.0...v1.4.0) (2026-11-29)
+
+### Bug Fixes
+
+- add GEMINI.md to .gitignore ([81c473b](https://github.com/PabloViniegra/sqlito/commit/81c473bfa61227d8d9de9156074d038a736cb50f))
+
+### Features
+
+- add output view modes, horizontal column scroll, and result inspector ([e428fb2](https://github.com/PabloViniegra/sqlito/commit/e428fb208ef753699a906fb1c1df1ee7dcb828ce))
+
 # [1.3.0](https://github.com/PabloViniegra/sqlito/compare/v1.2.1...v1.3.0) (2026-10-27)
 
 ### Features
